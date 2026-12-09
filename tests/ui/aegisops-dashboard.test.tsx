@@ -221,4 +221,41 @@ describe("AegisOpsDashboard (Accessibility & UI flow)", () => {
     expect(screen.getAllByText(/^Pass$/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/^Fail$/i)).toBeInTheDocument();
   });
+
+  it("displays a clear error alert when the API returns a malformed response payload", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/health")) {
+        return new Response(
+          JSON.stringify({ status: "ok", geminiConfigured: false, model: "gemini-2.5-flash" }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ invalid: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+    render(<AegisOpsDashboard />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Launch Autonomous Run/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(/invalid response payload/i);
+    });
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({}), {
+        status: 502,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Launch Autonomous Run/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(/HTTP 502/i);
+    });
+  });
 });

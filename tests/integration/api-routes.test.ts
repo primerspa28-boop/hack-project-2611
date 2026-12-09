@@ -83,7 +83,18 @@ describe("API integration tests (/api/health and /api/agent/run)", () => {
       headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.13" },
       body: JSON.stringify({ goal: "A".repeat(17_000) }),
     });
-    expect((await runAgent(oversizedReq)).status).toBe(400);
+    expect((await runAgent(oversizedReq)).status).toBe(413);
+
+    const declaredOversizedReq = new NextRequest("http://localhost:3000/api/agent/run", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Content-Length": "20000",
+        "x-forwarded-for": "203.0.113.13",
+      },
+      body: JSON.stringify({ goal: "Valid length goal" }),
+    });
+    expect((await runAgent(declaredOversizedReq)).status).toBe(413);
   });
 
   it("POST /api/agent/run returns 400 when live execution is requested without GEMINI_API_KEY", async () => {

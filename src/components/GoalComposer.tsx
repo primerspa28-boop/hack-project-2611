@@ -1,5 +1,10 @@
 import { Play, RotateCcw, Sparkles } from "lucide-react";
-import type { ExecutionMode, ScenarioMode } from "@/lib/agent/schemas";
+import {
+  ExecutionModeSchema,
+  ScenarioModeSchema,
+  type ExecutionMode,
+  type ScenarioMode,
+} from "@/lib/agent/schemas";
 
 export interface GoalPreset {
   id: string;
@@ -158,7 +163,10 @@ export function GoalComposer({
               id="scenario-mode"
               name="scenarioMode"
               value={scenarioMode}
-              onChange={(e) => onScenarioChange(e.target.value as ScenarioMode)}
+              onChange={(e) => {
+                const parsed = ScenarioModeSchema.safeParse(e.target.value);
+                if (parsed.success) onScenarioChange(parsed.data);
+              }}
               className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-50 focus:border-sky-400"
             >
               <option value="standard">Standard Nominal Execution</option>
@@ -182,7 +190,10 @@ export function GoalComposer({
               id="execution-mode"
               name="executionMode"
               value={executionMode}
-              onChange={(e) => onExecutionModeChange(e.target.value as ExecutionMode)}
+              onChange={(e) => {
+                const parsed = ExecutionModeSchema.safeParse(e.target.value);
+                if (parsed.success) onExecutionModeChange(parsed.data);
+              }}
               className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-50 focus:border-sky-400"
             >
               <option value="auto">Auto (Live Gemini if configured, else Sandbox)</option>

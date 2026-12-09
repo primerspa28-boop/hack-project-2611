@@ -2,7 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { AlertCircle } from "lucide-react";
-import type { AgentRunResponse, ExecutionMode, ScenarioMode } from "@/lib/agent/schemas";
+import {
+  AgentRunResponseSchema,
+  type AgentRunResponse,
+  type ExecutionMode,
+  type ScenarioMode,
+} from "@/lib/agent/schemas";
 import { DeliverablePanel } from "./DeliverablePanel";
 import { GOAL_PRESETS, GoalComposer, type GoalPreset } from "./GoalComposer";
 import { HeaderBar } from "./HeaderBar";
@@ -80,13 +85,26 @@ export function AegisOpsDashboard() {
         }),
       });
 
-      const data = (await response.json()) as AgentRunResponse & { error?: string };
+      const rawData: unknown = await response.json();
       if (!response.ok) {
-        setErrorMessage(data.error ?? `Request failed with HTTP ${response.status}.`);
+        const errorText =
+          rawData &&
+          typeof rawData === "object" &&
+          "error" in rawData &&
+          typeof rawData.error === "string"
+            ? rawData.error
+            : `Request failed with HTTP ${response.status}.`;
+        setErrorMessage(errorText);
         return;
       }
 
-      setResult(data);
+      const parsed = AgentRunResponseSchema.safeParse(rawData);
+      if (!parsed.success) {
+        setErrorMessage("Received an invalid response payload from agent endpoint.");
+        return;
+      }
+
+      setResult(parsed.data);
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : "Network error while running agent.",
@@ -121,52 +139,51 @@ export function AegisOpsDashboard() {
     <div className="flex min-h-screen flex-col">
       <HeaderBar geminiConfigured={geminiConfigured} activeModel={activeModel} />
 
-      <main
-        id="main-content"
-        tabIndex={-1}
-        className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-6 focus:outline-none sm:px-6 lg:px-8"
-      >
-        {errorMessage && (
-          <div
-            role="alert"
-            className="flex items-start gap-2.5 rounded-xl border border-rose-500/50 bg-rose-500/15 p-4 text-sm text-rose-100"
-          >
-            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-300" aria-hidden="true" />
-            <div>
-              <p className="font-semibold">Execution Error</p>
-              <p className="text-rose-200">{errorMessage}</p>
+      <div className="mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-12 lg:px-8">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="space-y-6 focus:outline-none lg:col-span-7"
+        >
+          {errorMessage && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-xl border border-rose-500/50 bg-rose-500/15 p-4 text-sm text-rose-100"
+            >
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-300" aria-hidden="true" />
+              <div>
+                <p className="font-semibold">Execution Error</p>
+                <p className="text-rose-200">{errorMessage}</p>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        <GoalComposer
-          goal={goal}
-          scenarioMode={scenarioMode}
-          executionMode={executionMode}
-          customConstraint={customConstraint}
-          isRunning={isRunning}
-          onGoalChange={setGoal}
-          onScenarioChange={setScenarioMode}
-          onExecutionModeChange={setExecutionMode}
-          onCustomConstraintChange={setCustomConstraint}
-          onSelectPreset={handleSelectPreset}
-          onSubmit={handleSubmit}
-          onReset={handleReset}
-        />
+          <GoalComposer
+            goal={goal}
+            scenarioMode={scenarioMode}
+            executionMode={executionMode}
+            customConstraint={customConstraint}
+            isRunning={isRunning}
+            onGoalChange={setGoal}
+            onScenarioChange={setScenarioMode}
+            onExecutionModeChange={setExecutionMode}
+            onCustomConstraintChange={setCustomConstraint}
+            onSelectPreset={handleSelectPreset}
+            onSubmit={handleSubmit}
+            onReset={handleReset}
+          />
 
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="lg:col-span-7">
-            <TraceTimeline result={result} isRunning={isRunning} />
-          </div>
-          <div className="lg:col-span-5">
-            <DeliverablePanel
-              result={result}
-              isRunning={isRunning}
-              onAdaptToNewConstraint={handleAdaptToNewConstraint}
-            />
-          </div>
+          <TraceTimeline result={result} isRunning={isRunning} />
+        </main>
+
+        <div className="lg:col-span-5">
+          <DeliverablePanel
+            result={result}
+            isRunning={isRunning}
+            onAdaptToNewConstraint={handleAdaptToNewConstraint}
+          />
         </div>
-      </main>
+      </div>
 
       <footer className="border-t border-slate-800 bg-slate-950/90 py-4 text-center text-xs text-slate-400">
         AegisOps · Built with Google Antigravity &amp; Gemini Function Calling for PromptWars Challenge 1

@@ -1,11 +1,41 @@
 import {
   AgentDeliverableSchema,
+  type ActionItem,
   type AdaptationEntry,
   type AgentDeliverable,
   type AgentRunRequest,
   type VerificationCheck,
 } from "./schemas";
 import type { ToolExecutionContext } from "./tools";
+
+function parseJsonRecord(rawText: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(rawText);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return Object.fromEntries(Object.entries(parsed));
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function createDefaultActionItem(
+  title: string,
+  owner: string,
+  risk: ActionItem["risk"],
+  rationale: string,
+): ActionItem {
+  return {
+    id: "M1",
+    title,
+    priority: "P0",
+    owner,
+    risk,
+    dependsOn: [],
+    rationale,
+  };
+}
 
 /**
  * Merges list constraints and optional single-line custom constraint into one deduplicated array.
@@ -45,24 +75,13 @@ export function extractJsonObject(rawText: string): Record<string, unknown> | nu
   const fencedMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = fencedMatch?.[1]?.trim() ?? trimmed;
 
-  try {
-    const parsed: unknown = JSON.parse(candidate);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    const firstBrace = candidate.indexOf("{");
-    const lastBrace = candidate.lastIndexOf("}");
-    if (firstBrace !== -1 && lastBrace > firstBrace) {
-      try {
-        const sliced: unknown = JSON.parse(candidate.slice(firstBrace, lastBrace + 1));
-        if (sliced && typeof sliced === "object" && !Array.isArray(sliced)) {
-          return sliced as Record<string, unknown>;
-        }
-      } catch {
-        return null;
-      }
-    }
+  const direct = parseJsonRecord(candidate);
+  if (direct) return direct;
+
+  const firstBrace = candidate.indexOf("{");
+  const lastBrace = candidate.lastIndexOf("}");
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    return parseJsonRecord(candidate.slice(firstBrace, lastBrace + 1));
   }
 
   return null;
@@ -82,15 +101,12 @@ export function buildFallbackDeliverable(
     ctx.plannedItems.length > 0
       ? ctx.plannedItems
       : [
-          {
-            id: "M1",
-            title: "Execute primary validated workflow step",
-            priority: "P0" as const,
-            owner: "Autonomous Agent",
-            risk: "medium" as const,
-            dependsOn: [],
-            rationale: "Fallback verification step created after bounded agent loop.",
-          },
+          createDefaultActionItem(
+            "Execute primary validated workflow step",
+            "Autonomous Agent",
+            "medium",
+            "Fallback verification step created after bounded agent loop.",
+          ),
         ];
 
   const verificationChecklist: VerificationCheck[] = [
@@ -164,15 +180,12 @@ export function parseModelDeliverable(
       ctx.plannedItems.length > 0
         ? ctx.plannedItems
         : [
-            {
-              id: "M1",
-              title: "Review and finalize synthesized deliverables",
-              priority: "P0" as const,
-              owner: "Operations Lead",
-              risk: "low" as const,
-              dependsOn: [],
-              rationale: "Confirm all constraints against final brief.",
-            },
+            createDefaultActionItem(
+              "Review and finalize synthesized deliverables",
+              "Operations Lead",
+              "low",
+              "Confirm all constraints against final brief.",
+            ),
           ],
     adaptationLog: [
       ...adaptations,
