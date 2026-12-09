@@ -4,7 +4,7 @@ import {
   runAutonomousAgent,
 } from "@/lib/agent/orchestrator";
 import { AgentRunRequestSchema } from "@/lib/agent/schemas";
-import { checkRateLimit } from "@/lib/agent/security";
+import { checkRateLimit, sanitizeErrorMessage } from "@/lib/agent/security";
 
 const MAX_BODY_BYTES = 16_384;
 
@@ -87,10 +87,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (err instanceof ConfigurationError) {
       return NextResponse.json({ error: err.message }, { status: 400 });
     }
-    const safeMessage =
-      err instanceof Error ? err.message : "Unexpected agent execution error.";
     return NextResponse.json(
-      { error: `Autonomous execution failed: ${safeMessage}` },
+      { error: `Autonomous execution failed: ${sanitizeErrorMessage(err)}` },
       { status: 500 },
     );
   }

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import HomePage from "@/app/page";
 import { AegisOpsDashboard } from "@/components/AegisOpsDashboard";
 import { runAutonomousAgent } from "@/lib/agent/orchestrator";
 
@@ -31,20 +32,25 @@ describe("AegisOpsDashboard (Accessibility & UI flow)", () => {
 
     vi.stubGlobal("fetch", fetchMock);
 
-    render(<AegisOpsDashboard />);
+    render(<HomePage />);
 
     expect(screen.getByRole("banner")).toBeInTheDocument();
     expect(screen.getByRole("main")).toBeInTheDocument();
     expect(screen.getByRole("complementary")).toBeInTheDocument();
-    expect(screen.getByLabelText(/Agent Goal/i)).toBeInTheDocument();
+    const goalInput = screen.getByLabelText(/Agent Goal/i);
+    expect(goalInput).toBeInTheDocument();
     expect(screen.getByLabelText(/Circumstance Shift/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Execution Engine/i)).toBeInTheDocument();
+
+    fireEvent.change(goalInput, { target: { value: "short" } });
+    expect(goalInput).toHaveAttribute("aria-invalid", "true");
 
     const outagePreset = screen.getByRole("button", {
       name: /Resilient Research \(Tool Outage\)/i,
     });
     fireEvent.click(outagePreset);
     expect(outagePreset).toHaveAttribute("aria-pressed", "true");
+    expect(goalInput).toHaveAttribute("aria-invalid", "false");
 
     const submitBtn = screen.getByRole("button", { name: /Launch Autonomous Run/i });
     fireEvent.click(submitBtn);
@@ -56,8 +62,15 @@ describe("AegisOpsDashboard (Accessibility & UI flow)", () => {
     expect(screen.getByText(/Dynamic Adaptations/i)).toBeInTheDocument();
     const copyBtn = screen.getByRole("button", { name: /Copy Brief/i });
     const exportBtn = screen.getByRole("button", { name: /Export JSON/i });
+    const reAdaptBtn = screen.getByRole("button", { name: /Re-Adapt Plan/i });
     expect(copyBtn).toBeInTheDocument();
     expect(exportBtn).toBeInTheDocument();
+    expect(reAdaptBtn).toBeInTheDocument();
+
+    fireEvent.click(reAdaptBtn);
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
 
     const writeTextMock = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {

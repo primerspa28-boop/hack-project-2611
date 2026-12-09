@@ -552,3 +552,14 @@ export function stripHtmlToPlainText(rawHtml: string, maxLength = 4000): string 
 
   return decoded.length > maxLength ? `${decoded.slice(0, maxLength)}...` : decoded;
 }
+
+/**
+ * Redacts potential API keys or bearer tokens from upstream error strings before surfacing to clients.
+ */
+export function sanitizeErrorMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err ?? "Unknown error");
+  return raw
+    .replace(/AIza[0-9A-Za-z_-]{10,}/g, "[REDACTED_KEY]")
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [REDACTED]")
+    .slice(0, 300);
+}

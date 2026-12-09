@@ -136,10 +136,17 @@ export function GoalComposer({
             maxLength={1200}
             rows={3}
             value={goal}
+            aria-describedby="goal-hint"
+            aria-invalid={goal.trim().length > 0 && goal.trim().length < 10}
             onChange={(e) => onGoalChange(e.target.value)}
             placeholder="Describe a multi-step objective requiring research, calculations, and planning..."
-            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-50 placeholder:text-slate-500 focus:border-sky-400"
+            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-50 placeholder:text-slate-400 focus:border-sky-400"
           />
+          <p id="goal-hint" className="mt-1 text-xs text-slate-400">
+            {goal.trim().length < 10
+              ? "Enter at least 10 characters to launch an autonomous multi-step run."
+              : "Tip: include numbers or a public https:// URL to watch live tool execution."}
+          </p>
         </div>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -203,7 +210,7 @@ export function GoalComposer({
             value={customConstraint}
             onChange={(e) => onCustomConstraintChange(e.target.value)}
             placeholder="e.g., Must enforce zero-downtime deployment and keep repo under 10 MB"
-            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-slate-50 placeholder:text-slate-500 focus:border-sky-400"
+            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-slate-50 placeholder:text-slate-400 focus:border-sky-400"
           />
         </div>
 

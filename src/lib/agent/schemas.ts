@@ -53,12 +53,21 @@ export const TracePhaseSchema = z.enum([
 ]);
 export type TracePhase = z.infer<typeof TracePhaseSchema>;
 
+export const AgentRoleSchema = z.enum([
+  "Planner",
+  "ToolExecutor",
+  "CriticAdapter",
+  "Synthesizer",
+]);
+export type AgentRole = z.infer<typeof AgentRoleSchema>;
+
 /**
  * A single immutable execution step emitted during an autonomous workflow.
  */
 export const TraceStepSchema = z.object({
   id: z.string(),
   stepNumber: z.number().int().min(0),
+  agentRole: AgentRoleSchema.default("Planner"),
   phase: TracePhaseSchema,
   title: z.string(),
   summary: z.string(),

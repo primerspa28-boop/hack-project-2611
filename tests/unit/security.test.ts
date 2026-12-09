@@ -3,6 +3,7 @@ import {
   checkRateLimit,
   resetRateLimiter,
   safeEvaluateExpression,
+  sanitizeErrorMessage,
   validateSafeExternalUrl,
 } from '@/lib/agent/security';
 
@@ -139,5 +140,18 @@ describe('checkRateLimit', () => {
     const rechecked = checkRateLimit('client-0', { maxEntries: 5, maxRequests: 2, now: now + 25 });
     expect(rechecked.allowed).toBe(true);
     expect(rechecked.remaining).toBe(1);
+  });
+});
+
+describe('sanitizeErrorMessage', () => {
+  it('redacts leaked API keys and Bearer tokens from error strings', () => {
+    const err = new Error(
+      'Upstream failed with key AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz and Bearer secret.jwt.token',
+    );
+    const cleaned = sanitizeErrorMessage(err);
+    expect(cleaned).not.toContain('AIzaSy');
+    expect(cleaned).not.toContain('secret.jwt.token');
+    expect(cleaned).toContain('[REDACTED_KEY]');
+    expect(cleaned).toContain('Bearer [REDACTED]');
   });
 });

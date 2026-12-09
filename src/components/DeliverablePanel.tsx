@@ -1,10 +1,19 @@
 import { useState } from "react";
-import { Check, CheckSquare, Copy, Download, GitCommitHorizontal } from "lucide-react";
+import {
+  Check,
+  CheckSquare,
+  Copy,
+  Download,
+  GitCommitHorizontal,
+  RefreshCw,
+} from "lucide-react";
 import { formatRunResultAsMarkdown } from "@/lib/agent/formatters";
 import type { AgentRunResponse, PriorityLevel } from "@/lib/agent/schemas";
 
 interface DeliverablePanelProps {
   result: AgentRunResponse | null;
+  isRunning?: boolean;
+  onAdaptToNewConstraint?: (constraint: string) => void;
 }
 
 const PRIORITY_BADGE: Record<PriorityLevel, string> = {
@@ -17,7 +26,11 @@ const PRIORITY_BADGE: Record<PriorityLevel, string> = {
 /**
  * Renders the verified final brief, adaptation log, action milestones, and export controls.
  */
-export function DeliverablePanel({ result }: DeliverablePanelProps) {
+export function DeliverablePanel({
+  result,
+  isRunning = false,
+  onAdaptToNewConstraint,
+}: DeliverablePanelProps) {
   const [copied, setCopied] = useState(false);
 
   const handleCopyMarkdown = async () => {
@@ -57,7 +70,25 @@ export function DeliverablePanel({ result }: DeliverablePanelProps) {
         </div>
 
         {result && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="sr-only" role="status" aria-live="polite">
+              {copied ? "Markdown brief copied to clipboard." : ""}
+            </span>
+            {onAdaptToNewConstraint && (
+              <button
+                type="button"
+                disabled={isRunning}
+                onClick={() =>
+                  onAdaptToNewConstraint(
+                    "Tighten SLA latency by 50% and enforce 40% lower operating budget",
+                  )
+                }
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-500/15 px-2.5 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                Re-Adapt Plan
+              </button>
+            )}
             <button
               type="button"
               onClick={handleCopyMarkdown}

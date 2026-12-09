@@ -31,10 +31,10 @@ User Goal + Constraints
 
 ## Key Features Mapped to Engineering Quality
 
-- **Autonomous Multi-Step Execution & Adaptation (`src/lib/agent/orchestrator.ts`)**:
-  - Live Gemini Function Calling loop with multi-turn `functionResponse` feedback and bounded step protection (`MAX_AGENT_STEPS = 8`).
-  - Built-in **Circumstance Shift Modes**: `Simulate Tool Outage` (recovers from upstream HTTP 503 failure via `ADAPTATION` reasoning) and `Mid-Flight 40% Budget Cut` (dynamically recalculates targets and reprioritizes milestones).
-  - Transparent **Deterministic Sandbox Mode** so the tool pipeline, safety guards, and adaptation loop can also be evaluated offline without exposing credentials.
+- **Autonomous Multi-Agent Execution & Adaptation (`src/lib/agent/orchestrator.ts`, `sandbox.ts`, `trace.ts`, `deliverable.ts`)**:
+  - Multi-agent role trace (`Planner` → `ToolExecutor` → `CriticAdapter` → `Synthesizer`) with concurrent tool execution, bounded step guard (`MAX_AGENT_STEPS = 8`), and 25s turn timeout.
+  - Built-in **Circumstance Shift Modes**: `Simulate Tool Outage` (recovers from upstream HTTP 503 failure via `ADAPTATION` reasoning), `Mid-Flight 40% Budget Cut` (dynamically recalculates targets and reprioritizes milestones), and one-click post-run **Re-Adapt Plan** constraint injection.
+  - Transparent **Deterministic Sandbox Mode** (extracting numeric scale and public HTTPS URLs directly from user goals) with automatic failover when `GEMINI_API_KEY` is unavailable.
 - **Security Hardening (`src/lib/agent/security.ts`, `next.config.ts`)**:
   - Server-side only `GEMINI_API_KEY` handling; `.env*` gitignored.
   - Strict **SSRF protection** (`validateSafeExternalUrl`) blocking `localhost`, cloud metadata (`169.254.169.254`), private IPv4/IPv6 ranges, obfuscated IP literals, embedded credentials, and unsafe redirects.

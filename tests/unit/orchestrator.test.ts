@@ -160,5 +160,56 @@ describe("runAutonomousAgent (Live Gemini mocked & Sandbox)", () => {
     expect(result.actualExecutionMode).toBe("sandbox");
     expect(result.status).toBe("COMPLETED_WITH_ADAPTATION");
     expect(result.trace.some((step) => step.phase === "ADAPTATION")).toBe(true);
+    expect(result.trace.some((step) => step.agentRole === "Planner")).toBe(true);
+    expect(result.trace.some((step) => step.agentRole === "ToolExecutor")).toBe(true);
+    expect(result.trace.some((step) => step.agentRole === "CriticAdapter")).toBe(true);
+    expect(result.trace.some((step) => step.agentRole === "Synthesizer")).toBe(true);
+  });
+
+  it("extracts goal numeric scale dynamically and fails over cleanly in auto mode", async () => {
+    const failingClient: GeminiClientLike = {
+      models: {
+        generateContent: vi.fn().mockRejectedValue(new Error("429 quota AIzaFakeSecret123456")),
+      },
+    };
+
+    const result = await runAutonomousAgent(
+      {
+        goal: "Plan infrastructure scaling for 5000 requests under strict latency cap.",
+        scenarioMode: "mid_flight_budget_cut",
+        executionMode: "auto",
+      },
+      { aiClient: failingClient },
+    );
+
+    expect(result.actualExecutionMode).toBe("sandbox");
+    expect(result.fallbackReason).toContain("[REDACTED_KEY]");
+    expect(result.fallbackReason).not.toContain("AIzaFakeSecret");
+    expect(result.deliverable.metricsEvaluated[0]?.value).toBe(5750);
+    expect(result.deliverable.metricsEvaluated[1]?.value).toBe(3450);
+  });
+
+  it("falls back safely when live Gemini returns non-JSON prose", async () => {
+    const proseClient: GeminiClientLike = {
+      models: {
+        generateContent: vi.fn().mockResolvedValue({
+          functionCalls: [],
+          text: "Summary: Completed autonomous architectural evaluation cleanly.",
+        }),
+      },
+    };
+
+    const result = await runAutonomousAgent(
+      {
+        goal: "Evaluate prose fallback robustness in Gemini synthesis.",
+        scenarioMode: "standard",
+        executionMode: "live",
+      },
+      { aiClient: proseClient },
+    );
+
+    expect(result.actualExecutionMode).toBe("live");
+    expect(result.deliverable.executiveSummary).toContain("Completed autonomous architectural");
+    expect(result.deliverable.actionItems.length).toBeGreaterThanOrEqual(1);
   });
 });

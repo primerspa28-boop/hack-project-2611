@@ -57,8 +57,12 @@ export function AegisOpsDashboard() {
     setResult(null);
   };
 
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const executeWorkflow = async (payload: {
+    goalText: string;
+    scenario: ScenarioMode;
+    engine: ExecutionMode;
+    constraintText: string;
+  }) => {
     setIsRunning(true);
     setErrorMessage(null);
 
@@ -67,10 +71,12 @@ export function AegisOpsDashboard() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          goal,
-          scenarioMode,
-          executionMode,
-          ...(customConstraint.trim() ? { customConstraint: customConstraint.trim() } : {}),
+          goal: payload.goalText,
+          scenarioMode: payload.scenario,
+          executionMode: payload.engine,
+          ...(payload.constraintText.trim()
+            ? { customConstraint: payload.constraintText.trim() }
+            : {}),
         }),
       });
 
@@ -88,6 +94,27 @@ export function AegisOpsDashboard() {
     } finally {
       setIsRunning(false);
     }
+  };
+
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    await executeWorkflow({
+      goalText: goal,
+      scenario: scenarioMode,
+      engine: executionMode,
+      constraintText: customConstraint,
+    });
+  };
+
+  const handleAdaptToNewConstraint = async (newConstraint: string) => {
+    setScenarioMode("mid_flight_budget_cut");
+    setCustomConstraint(newConstraint);
+    await executeWorkflow({
+      goalText: goal,
+      scenario: "mid_flight_budget_cut",
+      engine: executionMode,
+      constraintText: newConstraint,
+    });
   };
 
   return (
@@ -131,7 +158,11 @@ export function AegisOpsDashboard() {
             <TraceTimeline result={result} isRunning={isRunning} />
           </div>
           <div className="lg:col-span-5">
-            <DeliverablePanel result={result} />
+            <DeliverablePanel
+              result={result}
+              isRunning={isRunning}
+              onAdaptToNewConstraint={handleAdaptToNewConstraint}
+            />
           </div>
         </div>
       </main>

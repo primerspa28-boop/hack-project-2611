@@ -143,7 +143,7 @@ export function TraceTimeline({ result, isRunning }: TraceTimelineProps) {
               <div className="rounded-xl border border-slate-800 bg-slate-950 p-3">
                 <dt className="text-xs text-slate-400">Tool Calls</dt>
                 <dd className="mt-0.5 text-sm font-semibold text-slate-100">
-                  {result.toolCallsCount}
+                  {result.toolCallsCount} (Cache: {result.cacheHits})
                 </dd>
               </div>
               <div className="rounded-xl border border-slate-800 bg-slate-950 p-3">
@@ -160,6 +160,13 @@ export function TraceTimeline({ result, isRunning }: TraceTimelineProps) {
               </div>
             </dl>
 
+            {result.fallbackReason && (
+              <p className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-300">
+                <strong className="text-slate-100">Runtime Notice:</strong>{" "}
+                {result.fallbackReason}
+              </p>
+            )}
+
             <ol className="space-y-3">
               {result.trace.map((step) => {
                 const style = PHASE_STYLES[step.phase];
@@ -170,12 +177,15 @@ export function TraceTimeline({ result, isRunning }: TraceTimelineProps) {
                     className={`rounded-xl border ${style.borderClass} bg-slate-950 p-4`}
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <PhaseIcon phase={step.phase} />
                         <span
                           className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ${style.badgeClass}`}
                         >
                           {step.stepNumber}. {style.label}
+                        </span>
+                        <span className="inline-flex items-center rounded-md bg-slate-800 px-2 py-0.5 text-xs font-medium text-slate-200">
+                          {step.agentRole}
                         </span>
                         <h3 className="text-sm font-semibold text-slate-100">
                           {step.title}
