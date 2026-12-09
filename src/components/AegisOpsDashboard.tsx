@@ -8,11 +8,18 @@ import { GOAL_PRESETS, GoalComposer, type GoalPreset } from "./GoalComposer";
 import { HeaderBar } from "./HeaderBar";
 import { TraceTimeline } from "./TraceTimeline";
 
+const FALLBACK_PRESET: GoalPreset = {
+  id: "fallback",
+  label: "Autonomous Operations Plan",
+  goal: "Evaluate system reliability, compute baseline capacity metrics, and build a rollout plan.",
+  scenarioMode: "standard",
+};
+
 /**
  * Interactive root workspace coordinating goal submission, trace observation, and deliverable export.
  */
 export function AegisOpsDashboard() {
-  const defaultPreset = GOAL_PRESETS[0]!;
+  const defaultPreset = GOAL_PRESETS[0] ?? FALLBACK_PRESET;
   const [goal, setGoal] = useState(defaultPreset.goal);
   const [scenarioMode, setScenarioMode] = useState<ScenarioMode>(
     defaultPreset.scenarioMode,
@@ -123,7 +130,8 @@ export function AegisOpsDashboard() {
 
       <main
         id="main-content"
-        className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-6 sm:px-6 lg:px-8"
+        tabIndex={-1}
+        className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-6 focus:outline-none sm:px-6 lg:px-8"
       >
         {errorMessage && (
           <div

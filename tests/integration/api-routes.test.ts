@@ -11,13 +11,33 @@ describe("API integration tests (/api/health and /api/agent/run)", () => {
   });
 
   it("GET /api/health returns 200 status and readiness boolean without leaking secrets", async () => {
-    const response = await getHealth();
-    expect(response.status).toBe(200);
-    const body = (await response.json()) as Record<string, unknown>;
-    expect(body.status).toBe("ok");
-    expect(typeof body.geminiConfigured).toBe("boolean");
-    expect(body).not.toHaveProperty("apiKey");
-    expect(body).not.toHaveProperty("GEMINI_API_KEY");
+    const originalKey = process.env.GEMINI_API_KEY;
+    const originalModel = process.env.GEMINI_MODEL;
+    try {
+      delete process.env.GEMINI_API_KEY;
+      delete process.env.GEMINI_MODEL;
+      const unconfiguredRes = await getHealth();
+      expect(unconfiguredRes.status).toBe(200);
+      const bodyA = (await unconfiguredRes.json()) as Record<string, unknown>;
+      expect(bodyA.status).toBe("ok");
+      expect(bodyA.geminiConfigured).toBe(false);
+      expect(bodyA.model).toBe("gemini-2.5-flash");
+      expect(bodyA).not.toHaveProperty("apiKey");
+      expect(bodyA).not.toHaveProperty("GEMINI_API_KEY");
+
+      process.env.GEMINI_API_KEY = "AIzaTestDummyKeyForHealthRoute";
+      process.env.GEMINI_MODEL = "gemini-2.5-pro";
+      const configuredRes = await getHealth();
+      const bodyB = (await configuredRes.json()) as Record<string, unknown>;
+      expect(bodyB.geminiConfigured).toBe(true);
+      expect(bodyB.model).toBe("gemini-2.5-pro");
+      expect(JSON.stringify(bodyB)).not.toContain("AIzaTestDummyKey");
+    } finally {
+      if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = originalKey;
+      if (originalModel === undefined) delete process.env.GEMINI_MODEL;
+      else process.env.GEMINI_MODEL = originalModel;
+    }
   });
 
   it("POST /api/agent/run executes sandbox workflow and returns 200", async () => {

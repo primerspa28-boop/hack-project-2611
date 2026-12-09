@@ -167,7 +167,7 @@ export function TraceTimeline({ result, isRunning }: TraceTimelineProps) {
               </p>
             )}
 
-            <ol className="space-y-3">
+            <ol aria-label="Autonomous agent execution steps" className="space-y-3">
               {result.trace.map((step) => {
                 const style = PHASE_STYLES[step.phase];
                 const hasPayload = Boolean(step.toolInput || step.toolOutput !== undefined);
@@ -206,7 +206,7 @@ export function TraceTimeline({ result, isRunning }: TraceTimelineProps) {
 
                     {hasPayload && (
                       <details className="mt-3 rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
-                        <summary className="cursor-pointer text-xs font-medium text-sky-300 hover:text-sky-200">
+                        <summary className="cursor-pointer rounded text-xs font-medium text-sky-300 hover:text-sky-200 focus-visible:outline-2 focus-visible:outline-sky-400">
                           Inspect {step.toolName ?? "tool"} payload
                         </summary>
                         <pre className="mt-2 overflow-x-auto text-xs text-slate-200">

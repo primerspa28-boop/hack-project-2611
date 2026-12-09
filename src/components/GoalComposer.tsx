@@ -86,15 +86,11 @@ export function GoalComposer({
         </button>
       </div>
 
-      <div className="mb-4">
-        <p className="mb-2 text-xs font-medium text-slate-300" id="presets-label">
+      <fieldset className="mb-4">
+        <legend className="mb-2 text-xs font-medium text-slate-300">
           Quick Challenge 1 Scenarios
-        </p>
-        <div
-          className="flex flex-wrap gap-2"
-          role="group"
-          aria-labelledby="presets-label"
-        >
+        </legend>
+        <div className="flex flex-wrap gap-2">
           {GOAL_PRESETS.map((preset) => {
             const selected = goal.trim() === preset.goal && scenarioMode === preset.scenarioMode;
             return (
@@ -116,7 +112,7 @@ export function GoalComposer({
             );
           })}
         </div>
-      </div>
+      </fieldset>
 
       <form onSubmit={onSubmit} className="space-y-4">
         <div>
@@ -132,6 +128,7 @@ export function GoalComposer({
             id="agent-goal"
             name="goal"
             required
+            aria-required="true"
             minLength={10}
             maxLength={1200}
             rows={3}

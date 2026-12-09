@@ -130,6 +130,14 @@ describe("executeAgentTool", () => {
     );
     expect(retry.ok).toBe(true);
     expect(retry.output.hitCount).toBe(2);
+
+    const cachedSearch = await executeAgentTool(
+      "search_public_knowledge",
+      { query: "Cloud Run" },
+      ctx,
+    );
+    expect(cachedSearch.ok).toBe(true);
+    expect(cachedSearch.cached).toBe(true);
   });
 
   it("validates and registers structured milestones in create_action_plan", async () => {
@@ -294,5 +302,28 @@ describe("executeAgentTool", () => {
     );
     expect(nullRes.ok).toBe(true);
     expect(nullRes.output.excerpt).toBe("Null body fallback text");
+
+    // Valid safe single-hop redirect to public HTTPS target
+    const validRedirFetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(null, { status: 302, headers: { location: "https://example.com/final" } }),
+      )
+      .mockResolvedValueOnce(
+        new Response("Redirect target content", {
+          status: 200,
+          headers: { "content-type": "text/plain" },
+        }),
+      );
+    const validRedirCtx = createTestContext({
+      fetchImpl: validRedirFetch as unknown as typeof fetch,
+    });
+    const redirRes = await executeAgentTool(
+      "inspect_public_url",
+      { url: "https://example.com/go" },
+      validRedirCtx,
+    );
+    expect(redirRes.ok).toBe(true);
+    expect(redirRes.output.finalUrl).toBe("https://example.com/final");
   });
 });
