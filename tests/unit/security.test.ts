@@ -104,6 +104,9 @@ describe('validateSafeExternalUrl', () => {
       'https://[::ffff:7f00:1]/',
       'https://[::ffff:0:0:1]/',
       'https://[::ffff:not-an-ip]/',
+      'https://[64:ff9b::1]/',
+      'https://[100::1]/',
+      'https://[2001:0::1]/',
     ];
 
     for (const url of blockedUrls) {
@@ -158,6 +161,7 @@ describe('checkRateLimit', () => {
     expect(blocked.allowed).toBe(false);
     expect(blocked.remaining).toBe(0);
     expect(blocked.retryAfterSeconds).toBeGreaterThanOrEqual(1);
+    expect(checkRateLimit('   ', { now }).allowed).toBe(true);
   });
 
   it('allows new requests once the sliding window expires', () => {

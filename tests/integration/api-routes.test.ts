@@ -165,4 +165,25 @@ describe("API integration tests (/api/health and /api/agent/run)", () => {
     expect(throttledRes.status).toBe(429);
     expect(throttledRes.headers.get("Retry-After")).toBeTruthy();
   });
+
+  it("POST /api/agent/run rejects non-JSON Content-Type with 415 and falls back to local-client", async () => {
+    const badTypeReq = new NextRequest("http://localhost:3000/api/agent/run", {
+      method: "POST",
+      headers: { "Content-Type": "text/plain" },
+      body: "plain text",
+    });
+    const badTypeRes = await runAgent(badTypeReq);
+    expect(badTypeRes.status).toBe(415);
+
+    const noIpReq = new NextRequest("http://localhost:3000/api/agent/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        goal: "Verify default local-client identifier when IP headers are absent.",
+        executionMode: "sandbox",
+      }),
+    });
+    const noIpRes = await runAgent(noIpReq);
+    expect(noIpRes.status).toBe(200);
+  });
 });

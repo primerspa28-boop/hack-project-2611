@@ -90,6 +90,9 @@ function isBlockedIpv6(rawHost: string): boolean {
 
   if (/^f[cd][0-9a-f]{0,2}:/.test(clean)) return true;
   if (/^fe[89ab][0-9a-f]:/.test(clean)) return true;
+  if (clean.startsWith("64:ff9b:") || clean.startsWith("100::") || clean.startsWith("2001::")) {
+    return true;
+  }
   return clean.startsWith("ff");
 }
 

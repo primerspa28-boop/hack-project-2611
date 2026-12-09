@@ -39,6 +39,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     );
   }
 
+  const contentType = request.headers.get("content-type");
+  if (contentType && !contentType.toLowerCase().includes("application/json")) {
+    return NextResponse.json(
+      { error: "Content-Type must be application/json." },
+      { status: 415 },
+    );
+  }
+
   let rawText: string;
   try {
     rawText = await request.text();

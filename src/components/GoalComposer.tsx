@@ -8,7 +8,7 @@ export interface GoalPreset {
   scenarioMode: ScenarioMode;
 }
 
-export const GOAL_PRESETS: GoalPreset[] = [
+export const GOAL_PRESETS: readonly [GoalPreset, ...GoalPreset[]] = [
   {
     id: "cloud-cost",
     label: "Cloud Architecture & Budget Shift",
@@ -139,7 +139,7 @@ export function GoalComposer({
             placeholder="Describe a multi-step objective requiring research, calculations, and planning..."
             className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-50 placeholder:text-slate-400 focus:border-sky-400"
           />
-          <p id="goal-hint" className="mt-1 text-xs text-slate-300">
+          <p id="goal-hint" aria-live="polite" className="mt-1 text-xs text-slate-300">
             {goal.trim().length < 10
               ? "Enter at least 10 characters to launch an autonomous multi-step run."
               : "Tip: include numbers or a public https:// URL to watch live tool execution."}

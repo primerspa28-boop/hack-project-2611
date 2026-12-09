@@ -11,12 +11,19 @@ describe("formatRunResultAsMarkdown", () => {
       executionMode: "sandbox",
     });
 
+    result.deliverable.verificationChecklist.push({
+      check: "Pending manual sign-off",
+      passed: false,
+      note: "Awaiting final review.",
+    });
+
     const markdown = formatRunResultAsMarkdown(result);
     expect(markdown).toContain("# AegisOps Autonomous Execution Brief");
     expect(markdown).toContain("## Runtime Adaptations");
     expect(markdown).toContain("## Quantitative Metrics");
     expect(markdown).toContain("8280");
     expect(markdown).toContain("## Action Plan");
+    expect(markdown).toContain("- [ ] **Pending manual sign-off:** Awaiting final review.");
   });
 });
 
