@@ -201,32 +201,28 @@ function recordStepLimitAdaptation(
   });
 }
 
-async function runWithGemini(
-  request: AgentRunRequest,
-  aiClient: GeminiClientLike,
-  model: string,
-  ctx: ToolExecutionContext,
-  now: () => number,
-  turnTimeoutMs: number,
-): Promise<AgentRunResponse> {
-  const startedAt = now();
-  const trace = createTraceBuilder(now);
-  const adaptations: AdaptationEntry[] = [];
-  let toolCallsCount = 0;
-
-  trace.add(
-    "PLANNING",
-    "Planner",
-    "Decomposing objective into autonomous plan",
-    `Initializing Gemini multi-agent loop (${model}) for goal: "${request.goal}" in "${request.scenarioMode}" scenario.`,
-    "info",
-  );
-
+async function executeGeminiLoop(params: {
+  request: AgentRunRequest;
+  aiClient: GeminiClientLike;
+  model: string;
+  ctx: ToolExecutionContext;
+  trace: TraceBuilder;
+  adaptations: AdaptationEntry[];
+  now: () => number;
+  turnTimeoutMs: number;
+}): Promise<{
+  finalRawText: string;
+  completedNormally: boolean;
+  stepsExecuted: number;
+  toolCallsCount: number;
+}> {
+  const { request, aiClient, model, ctx, trace, adaptations, now, turnTimeoutMs } = params;
   const contents: Content[] = [{ role: "user", parts: [{ text: buildInitialPrompt(request) }] }];
   let circumstanceInjected = false;
   let finalRawText = "";
   let completedNormally = false;
   let stepsExecuted = 0;
+  let toolCallsCount = 0;
 
   for (let turn = 1; turn <= MAX_AGENT_STEPS; turn += 1) {
     stepsExecuted = turn;
@@ -268,12 +264,46 @@ async function runWithGemini(
     contents.push({ role: "user", parts: turnResult.parts });
   }
 
-  if (!completedNormally) {
+  return { finalRawText, completedNormally, stepsExecuted, toolCallsCount };
+}
+
+async function runWithGemini(
+  request: AgentRunRequest,
+  aiClient: GeminiClientLike,
+  model: string,
+  ctx: ToolExecutionContext,
+  now: () => number,
+  turnTimeoutMs: number,
+): Promise<AgentRunResponse> {
+  const startedAt = now();
+  const trace = createTraceBuilder(now);
+  const adaptations: AdaptationEntry[] = [];
+
+  trace.add(
+    "PLANNING",
+    "Planner",
+    "Decomposing objective into autonomous plan",
+    `Initializing Gemini multi-agent loop (${model}) for goal: "${request.goal}" in "${request.scenarioMode}" scenario.`,
+    "info",
+  );
+
+  const loopResult = await executeGeminiLoop({
+    request,
+    aiClient,
+    model,
+    ctx,
+    trace,
+    adaptations,
+    now,
+    turnTimeoutMs,
+  });
+
+  if (!loopResult.completedNormally) {
     recordStepLimitAdaptation(trace, adaptations);
   }
 
   const deliverable = parseModelDeliverable(
-    finalRawText,
+    loopResult.finalRawText,
     request.goal,
     ctx,
     adaptations,
@@ -297,9 +327,9 @@ async function runWithGemini(
     actualExecutionMode: "live",
     modelUsed: model,
     status: adaptations.length > 0 ? "COMPLETED_WITH_ADAPTATION" : "COMPLETED",
-    stepsExecuted,
+    stepsExecuted: loopResult.stepsExecuted,
     maxSteps: MAX_AGENT_STEPS,
-    toolCallsCount,
+    toolCallsCount: loopResult.toolCallsCount,
     cacheHits: ctx.cacheHits,
     adaptationsCount: adaptations.length,
     durationMs: Math.max(1, now() - startedAt),

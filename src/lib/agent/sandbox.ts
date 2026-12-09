@@ -223,6 +223,35 @@ function buildSandboxDeliverable(params: {
   };
 }
 
+async function evaluateSandboxBaseline(params: {
+  goal: string;
+  ctx: ToolExecutionContext;
+  trace: TraceBuilder;
+  adaptations: AdaptationEntry[];
+  keyDecisions: string[];
+  now: () => number;
+}): Promise<number> {
+  const { goal, ctx, trace, adaptations, keyDecisions, now } = params;
+  const baselineInput = extractBaselineNumberFromGoal(goal);
+  const baselineExpr = `${baselineInput} * 1.15`;
+
+  const baseCalc = await recordToolExecution({
+    toolName: "calculate_metrics",
+    toolArgs: { label: "Baseline Projected Scale / Budget", expression: baselineExpr },
+    ctx,
+    trace,
+    adaptations,
+    now,
+    callDescription: `Evaluating baseline projection (${baselineExpr}).`,
+  });
+
+  keyDecisions.push(
+    "Selected modular serverless architecture with Zod input validation and bounded step guards.",
+  );
+
+  return Number(baseCalc.output.value ?? baselineInput * 1.15);
+}
+
 /**
  * Deterministic multi-agent sandbox engine executing the real guarded tools and adaptation logic.
  */
@@ -248,7 +277,7 @@ export async function runSandboxWorkflow(params: {
     { durationMs: 4 },
   );
 
-  let toolCallsCount = await runSandboxDiscovery({
+  const discoveryCalls = await runSandboxDiscovery({
     request,
     ctx,
     trace,
@@ -257,23 +286,14 @@ export async function runSandboxWorkflow(params: {
     now,
   });
 
-  const baselineInput = extractBaselineNumberFromGoal(request.goal);
-  const baselineExpr = `${baselineInput} * 1.15`;
-  toolCallsCount += 1;
-  const baseCalc = await recordToolExecution({
-    toolName: "calculate_metrics",
-    toolArgs: { label: "Baseline Projected Scale / Budget", expression: baselineExpr },
+  const baseValue = await evaluateSandboxBaseline({
+    goal: request.goal,
     ctx,
     trace,
     adaptations,
+    keyDecisions,
     now,
-    callDescription: `Evaluating baseline projection (${baselineExpr}).`,
   });
-  const baseValue = Number(baseCalc.output.value ?? baselineInput * 1.15);
-
-  keyDecisions.push(
-    "Selected modular serverless architecture with Zod input validation and bounded step guards.",
-  );
 
   const adapted = await runSandboxAdaptation({
     request,
@@ -284,10 +304,8 @@ export async function runSandboxWorkflow(params: {
     keyDecisions,
     now,
   });
-  toolCallsCount += adapted.extraCalls;
 
   const milestones = buildSandboxMilestones(request.scenarioMode, adapted.adaptedCeiling);
-  toolCallsCount += 1;
   await recordToolExecution({
     toolName: "create_action_plan",
     toolArgs: { objective: request.goal, milestones },
@@ -323,7 +341,7 @@ export async function runSandboxWorkflow(params: {
     status: adaptations.length > 0 ? "COMPLETED_WITH_ADAPTATION" : "COMPLETED",
     stepsExecuted: 4,
     maxSteps,
-    toolCallsCount,
+    toolCallsCount: discoveryCalls + 2 + adapted.extraCalls,
     cacheHits: ctx.cacheHits,
     adaptationsCount: adaptations.length,
     durationMs: Math.max(1, now() - startedAt),
