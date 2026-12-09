@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as orchestrator from "@/lib/agent/orchestrator";
 import { GET as getHealth } from "@/app/api/health/route";
 import { POST as runAgent } from "@/app/api/agent/run/route";
 import { resetRateLimiter } from "@/lib/agent/security";
@@ -81,6 +82,40 @@ describe("API integration tests (/api/health and /api/agent/run)", () => {
       expect(res.status).toBe(400);
     } finally {
       if (original !== undefined) process.env.GEMINI_API_KEY = original;
+    }
+  });
+
+  it("POST /api/agent/run returns 400 on unreadable body and 500 on unexpected orchestrator error", async () => {
+    const unreadableReq = {
+      headers: new Headers({ "x-real-ip": "203.0.113.15" }),
+      text: async () => {
+        throw new Error("Stream aborted");
+      },
+    } as unknown as NextRequest;
+
+    const unreadableRes = await runAgent(unreadableReq);
+    expect(unreadableRes.status).toBe(400);
+
+    const spy = vi
+      .spyOn(orchestrator, "runAutonomousAgent")
+      .mockRejectedValueOnce(new Error("Unexpected crash AIzaSecret123456"));
+
+    try {
+      const req = new NextRequest("http://localhost:3000/api/agent/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-real-ip": "203.0.113.16" },
+        body: JSON.stringify({
+          goal: "Trigger unexpected server failure to verify error sanitization.",
+          executionMode: "sandbox",
+        }),
+      });
+      const res = await runAgent(req);
+      expect(res.status).toBe(500);
+      const body = (await res.json()) as { error: string };
+      expect(body.error).toContain("[REDACTED_KEY]");
+      expect(body.error).not.toContain("AIzaSecret");
+    } finally {
+      spy.mockRestore();
     }
   });
 

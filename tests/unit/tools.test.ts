@@ -99,7 +99,10 @@ describe("executeAgentTool", () => {
       new Response(
         JSON.stringify({
           query: {
-            search: [{ title: "Cloud Run", snippet: "<b>Serverless</b> containers", pageid: 42 }],
+            search: [
+              { title: "Cloud Run", snippet: "<b>Serverless</b> containers", pageid: 42 },
+              { title: "Fallback Entry", snippet: "No pageid present" },
+            ],
           },
         }),
         { status: 200, headers: { "content-type": "application/json" } },
@@ -126,7 +129,7 @@ describe("executeAgentTool", () => {
       ctx,
     );
     expect(retry.ok).toBe(true);
-    expect(retry.output.hitCount).toBe(1);
+    expect(retry.output.hitCount).toBe(2);
   });
 
   it("validates and registers structured milestones in create_action_plan", async () => {
@@ -176,6 +179,22 @@ describe("executeAgentTool", () => {
     expect(badMath.ok).toBe(false);
     expect(badMath.output.errorCode).toBe("MATH_VALIDATION_ERROR");
 
+    const invalidMathArgs = await executeAgentTool(
+      "calculate_metrics",
+      { label: "", expression: "1+1" },
+      ctx,
+    );
+    expect(invalidMathArgs.ok).toBe(false);
+    expect(invalidMathArgs.output.errorCode).toBe("INVALID_ARGS");
+
+    const invalidUrlArgs = await executeAgentTool(
+      "inspect_public_url",
+      { url: "bad" },
+      ctx,
+    );
+    expect(invalidUrlArgs.ok).toBe(false);
+    expect(invalidUrlArgs.output.errorCode).toBe("INVALID_ARGS");
+
     const badPlan = await executeAgentTool(
       "create_action_plan",
       { objective: "Too short", milestones: [] },
@@ -185,10 +204,22 @@ describe("executeAgentTool", () => {
     expect(badPlan.output.errorCode).toBe("INVALID_ARGS");
   });
 
-  it("handles upstream HTTP errors, redirect caps, and bounded 32KB streaming", async () => {
+  it("handles upstream HTTP errors, redirect caps, network errors, caching, and 32KB streaming", async () => {
+    const encoder = new TextEncoder();
+    const oversizedStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode("X".repeat(20_000)));
+        controller.enqueue(encoder.encode("Y".repeat(20_000)));
+        controller.close();
+      },
+    });
+
     const httpErrFetch = vi
       .fn()
       .mockResolvedValueOnce(new Response("Service Down", { status: 502 }))
+      .mockRejectedValueOnce(new Error("DNS lookup failed"))
+      .mockResolvedValueOnce(new Response("Missing page", { status: 404 }))
+      .mockResolvedValueOnce(new Response(null, { status: 302 }))
       .mockResolvedValueOnce(
         new Response(null, { status: 302, headers: { location: "https://example.com/hop1" } }),
       )
@@ -197,6 +228,12 @@ describe("executeAgentTool", () => {
       )
       .mockResolvedValueOnce(
         new Response(null, { status: 302, headers: { location: "https://example.com/hop3" } }),
+      )
+      .mockResolvedValueOnce(
+        new Response(oversizedStream, {
+          status: 200,
+          headers: { "content-type": "text/plain" },
+        }),
       );
 
     const ctx = createTestContext({ fetchImpl: httpErrFetch as unknown as typeof fetch });
@@ -204,6 +241,26 @@ describe("executeAgentTool", () => {
     const searchFail = await executeAgentTool("search_public_knowledge", { query: "Next.js" }, ctx);
     expect(searchFail.ok).toBe(false);
     expect(searchFail.output.errorCode).toBe("UPSTREAM_HTTP_ERROR");
+
+    const searchNetErr = await executeAgentTool("search_public_knowledge", { query: "React" }, ctx);
+    expect(searchNetErr.ok).toBe(false);
+    expect(searchNetErr.output.errorCode).toBe("NETWORK_ERROR");
+
+    const url404 = await executeAgentTool(
+      "inspect_public_url",
+      { url: "https://example.com/404" },
+      ctx,
+    );
+    expect(url404.ok).toBe(false);
+    expect(url404.output.errorCode).toBe("UPSTREAM_HTTP_ERROR");
+
+    const missingLoc = await executeAgentTool(
+      "inspect_public_url",
+      { url: "https://example.com/bad-redir" },
+      ctx,
+    );
+    expect(missingLoc.ok).toBe(false);
+    expect(missingLoc.output.errorCode).toBe("INVALID_REDIRECT");
 
     const tooManyRedirects = await executeAgentTool(
       "inspect_public_url",
@@ -213,17 +270,29 @@ describe("executeAgentTool", () => {
     expect(tooManyRedirects.ok).toBe(false);
     expect(tooManyRedirects.output.errorCode).toBe("TOO_MANY_REDIRECTS");
 
-    const hugeText = "A".repeat(40_000);
-    const boundedFetch = vi.fn().mockResolvedValueOnce(
-      new Response(hugeText, { status: 200, headers: { "content-type": "text/plain" } }),
-    );
-    const boundedCtx = createTestContext({ fetchImpl: boundedFetch as unknown as typeof fetch });
     const boundedRes = await executeAgentTool(
       "inspect_public_url",
-      { url: "https://example.com/huge" },
-      boundedCtx,
+      { url: "https://example.com/stream" },
+      ctx,
     );
     expect(boundedRes.ok).toBe(true);
     expect(String(boundedRes.output.excerpt).length).toBeLessThanOrEqual(2200);
+
+    // Null-body fallback path + cache hit
+    const nullBodyFetch = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      body: null,
+      headers: new Headers({ "content-type": "text/plain" }),
+      text: async () => "Null body fallback text",
+    } as unknown as Response);
+    const nullBodyCtx = createTestContext({ fetchImpl: nullBodyFetch as unknown as typeof fetch });
+    const nullRes = await executeAgentTool(
+      "inspect_public_url",
+      { url: "https://example.com/nullbody" },
+      nullBodyCtx,
+    );
+    expect(nullRes.ok).toBe(true);
+    expect(nullRes.output.excerpt).toBe("Null body fallback text");
   });
 });

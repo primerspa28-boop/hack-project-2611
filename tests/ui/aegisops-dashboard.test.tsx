@@ -13,7 +13,20 @@ describe("AegisOpsDashboard (Accessibility & UI flow)", () => {
     const sampleResult = await runAutonomousAgent({
       goal: "Research serverless deployment trade-offs between Cloud Run and Vercel, calculate projected monthly infrastructure budget for 12000 baseline units, and produce a production rollout plan.",
       scenarioMode: "mid_flight_budget_cut",
-      executionMode: "sandbox",
+      executionMode: "auto",
+    });
+    // Include a cached step and an ERROR step to cover all timeline render branches
+    sampleResult.trace.push({
+      id: "step-cached",
+      stepNumber: sampleResult.trace.length + 1,
+      agentRole: "ToolExecutor",
+      phase: "ERROR",
+      title: "Recovered edge warning",
+      summary: "Transient warning handled cleanly.",
+      cached: true,
+      status: "warning",
+      durationMs: 1,
+      timestamp: new Date().toISOString(),
     });
 
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
@@ -39,8 +52,13 @@ describe("AegisOpsDashboard (Accessibility & UI flow)", () => {
     expect(screen.getByRole("complementary")).toBeInTheDocument();
     const goalInput = screen.getByLabelText(/Agent Goal/i);
     expect(goalInput).toBeInTheDocument();
-    expect(screen.getByLabelText(/Circumstance Shift/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Execution Engine/i)).toBeInTheDocument();
+    const scenarioSelect = screen.getByLabelText(/Circumstance Shift/i);
+    const engineSelect = screen.getByLabelText(/Execution Engine/i);
+    const constraintInput = screen.getByLabelText(/Optional Mid-Flight Constraint/i);
+
+    fireEvent.change(scenarioSelect, { target: { value: "standard" } });
+    fireEvent.change(engineSelect, { target: { value: "sandbox" } });
+    fireEvent.change(constraintInput, { target: { value: "Enforce EU residency" } });
 
     fireEvent.change(goalInput, { target: { value: "short" } });
     expect(goalInput).toHaveAttribute("aria-invalid", "true");
@@ -130,6 +148,60 @@ describe("AegisOpsDashboard (Accessibility & UI flow)", () => {
 
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent(/Simulated API failure/i);
+    });
+  });
+
+  it("handles health fetch failure and network error on agent run cleanly", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/health")) {
+        throw new Error("Health endpoint unreachable");
+      }
+      throw new Error("Offline network failure");
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+    render(<AegisOpsDashboard />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Sandbox Engine Ready/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Launch Autonomous Run/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(/Offline network failure/i);
+    });
+  });
+
+  it("renders standard Completed status badge when no adaptations were triggered", async () => {
+    const nominalResult = await runAutonomousAgent({
+      goal: "Execute standard nominal workflow without runtime disruptions.",
+      scenarioMode: "standard",
+      executionMode: "sandbox",
+    });
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/health")) {
+        return new Response(
+          JSON.stringify({ status: "ok", geminiConfigured: false, model: "gemini-2.5-flash" }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify(nominalResult), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+    render(<AegisOpsDashboard />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Launch Autonomous Run/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/^Completed$/)).toBeInTheDocument();
     });
   });
 });

@@ -212,4 +212,100 @@ describe("runAutonomousAgent (Live Gemini mocked & Sandbox)", () => {
     expect(result.deliverable.executiveSummary).toContain("Completed autonomous architectural");
     expect(result.deliverable.actionItems.length).toBeGreaterThanOrEqual(1);
   });
+
+  it("handles mid_flight_budget_cut and undefined tool args cleanly in live mode", async () => {
+    const budgetClient: GeminiClientLike = {
+      models: {
+        generateContent: vi
+          .fn()
+          .mockResolvedValueOnce({
+            functionCalls: [{ name: "calculate_metrics" }],
+            candidates: [{ content: { role: "model", parts: [{ text: "step 1" }] } }],
+          })
+          .mockResolvedValueOnce({
+            functionCalls: [],
+            text: JSON.stringify({
+              executiveSummary: "Adapted budget in live mode.",
+              keyDecisions: ["Scaled down capacity."],
+              verifiedFacts: [],
+              adaptationLog: [],
+              verificationChecklist: [{ check: "Budget updated", passed: true, note: "Done" }],
+            }),
+          }),
+      },
+    };
+
+    const result = await runAutonomousAgent(
+      {
+        goal: "Re-evaluate budget under mid-flight cut in live Gemini mode.",
+        scenarioMode: "mid_flight_budget_cut",
+        executionMode: "live",
+      },
+      { aiClient: budgetClient },
+    );
+
+    expect(result.status).toBe("COMPLETED_WITH_ADAPTATION");
+    expect(
+      result.deliverable.adaptationLog.some((a) => a.trigger.includes("INVALID_ARGS")),
+    ).toBe(true);
+    expect(
+      result.deliverable.adaptationLog.some((a) => a.trigger.includes("40% budget cut")),
+    ).toBe(true);
+  });
+
+  it("enforces per-turn timeout and throws sanitized error in explicit live mode", async () => {
+    const slowClient: GeminiClientLike = {
+      models: {
+        generateContent: vi.fn(
+          () =>
+            new Promise<never>(() => {
+              // Never resolves to exercise timeout guard
+            }),
+        ),
+      },
+    };
+
+    await expect(
+      runAutonomousAgent(
+        {
+          goal: "Verify live mode surfaces timeout errors cleanly.",
+          scenarioMode: "standard",
+          executionMode: "live",
+        },
+        { aiClient: slowClient, turnTimeoutMs: 15 },
+      ),
+    ).rejects.toThrow(/timed out/i);
+  });
+
+  it("runs auto mode fallbackReason when GEMINI_API_KEY is unset and inspects goal URLs in sandbox", async () => {
+    const originalKey = process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    const mockFetch = vi.fn().mockResolvedValueOnce(
+      new Response("<html><body><p>Cloud docs summary</p></body></html>", {
+        status: 200,
+        headers: { "content-type": "text/html" },
+      }),
+    );
+
+    try {
+      const result = await runAutonomousAgent(
+        {
+          goal: "Inspect https://example.com/docs and adapt to custom SLA rules.",
+          scenarioMode: "standard",
+          executionMode: "auto",
+          customConstraint: "Zero downtime cutover",
+        },
+        { fetchImpl: mockFetch as unknown as typeof fetch, allowNetworkInSandbox: true },
+      );
+
+      expect(result.actualExecutionMode).toBe("sandbox");
+      expect(result.fallbackReason).toContain("GEMINI_API_KEY not configured");
+      expect(result.deliverable.verifiedFacts.some((f) => f.includes("Cloud docs summary"))).toBe(true);
+      expect(result.deliverable.adaptationLog[0]?.trigger).toContain("custom operational constraint");
+    } finally {
+      if (originalKey !== undefined) {
+        process.env.GEMINI_API_KEY = originalKey;
+      }
+    }
+  });
 });

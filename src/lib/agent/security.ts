@@ -19,11 +19,7 @@ const BLOCKED_HOSTNAME_SUFFIXES = [
 ];
 
 function isPrivateOrReservedIpv4(octets: number[]): boolean {
-  if (octets.length !== 4 || octets.some((o) => !Number.isInteger(o) || o < 0 || o > 255)) {
-    return true;
-  }
-
-  const [a, b, c] = octets;
+  const [a = 0, b = 0, c = 0] = octets;
 
   // 0.0.0.0/8 (current network)
   if (a === 0) return true;
@@ -80,17 +76,13 @@ function isBlockedIpv6(rawHost: string): boolean {
     return true;
   }
 
-  // IPv4-mapped IPv6: ::ffff:a.b.c.d or ::ffff:xxxx:yyyy
+  // IPv4-mapped IPv6 (WHATWG URL normalizes dotted forms into ::ffff:xxxx:yyyy)
   if (clean.startsWith('::ffff:')) {
     const suffix = clean.slice('::ffff:'.length);
-    const dotted = parseDottedIpv4(suffix);
-    if (dotted) {
-      return isPrivateOrReservedIpv4(dotted);
-    }
     const hexMatch = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(suffix);
     if (hexMatch) {
-      const high = Number.parseInt(hexMatch[1], 16);
-      const low = Number.parseInt(hexMatch[2], 16);
+      const high = Number.parseInt(hexMatch[1]!, 16);
+      const low = Number.parseInt(hexMatch[2]!, 16);
       const octets = [(high >> 8) & 0xff, high & 0xff, (low >> 8) & 0xff, low & 0xff];
       return isPrivateOrReservedIpv4(octets);
     }
@@ -175,25 +167,13 @@ export function validateSafeExternalUrl(rawUrl: string): string {
     throw new Error(`Blocked non-FQDN or obfuscated hostname "${normalizedHost}".`);
   }
 
-  // Check IPv4 dotted literal
+  // Check IPv4 dotted literal (WHATWG URL already normalizes octal/hex IPv4 forms and rejects numeric TLDs)
   const ipv4Octets = parseDottedIpv4(normalizedHost);
   if (ipv4Octets) {
     if (isPrivateOrReservedIpv4(ipv4Octets)) {
       throw new Error(`Blocked private, loopback, or reserved IPv4 address "${normalizedHost}".`);
     }
     return parsed.toString();
-  }
-
-  // Reject mixed numeric/hex/octal IPv4 obfuscations where all segments look numeric
-  const labels = normalizedHost.split('.');
-  if (labels.length === 4 && labels.every((l) => /^(0x[0-9a-f]+|0[0-7]+|\d+)$/i.test(l))) {
-    throw new Error(`Blocked obfuscated IP literal "${normalizedHost}".`);
-  }
-
-  // Validate TLD isn't purely numeric
-  const tld = labels[labels.length - 1];
-  if (!tld || /^\d+$/.test(tld)) {
-    throw new Error(`Invalid top-level domain in hostname "${normalizedHost}".`);
   }
 
   return parsed.toString();
@@ -210,8 +190,7 @@ function tokenizeArithmetic(expr: string): Token[] {
   let i = 0;
 
   while (i < expr.length) {
-    const ch = expr[i];
-    if (ch === undefined) break;
+    const ch = expr[i]!;
 
     if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
       i += 1;
@@ -222,8 +201,7 @@ function tokenizeArithmetic(expr: string): Token[] {
       let numStr = '';
       let dotCount = 0;
       while (i < expr.length) {
-        const cur = expr[i];
-        if (cur === undefined) break;
+        const cur = expr[i]!;
         if (cur >= '0' && cur <= '9') {
           numStr += cur;
           i += 1;
@@ -275,8 +253,14 @@ function tokenizeArithmetic(expr: string): Token[] {
   return tokens;
 }
 
-const MAX_EXPRESSION_LENGTH = 256;
+const MAX_EXPRESSION_LENGTH = 512;
 const MAX_PARSER_DEPTH = 64;
+
+function guardParserDepth(depth: number): void {
+  if (depth > MAX_PARSER_DEPTH) {
+    throw new Error('Expression exceeds maximum nesting depth.');
+  }
+}
 
 /**
  * Pure TypeScript recursive-descent arithmetic evaluator supporting +, -, *, /, %,
@@ -296,10 +280,6 @@ export function safeEvaluateExpression(expr: string): number {
   }
 
   const tokens = tokenizeArithmetic(trimmed);
-  if (tokens.length === 0) {
-    throw new Error('Expression contains no evaluable tokens.');
-  }
-
   let cursor = 0;
 
   function peek(): Token | undefined {
@@ -307,18 +287,13 @@ export function safeEvaluateExpression(expr: string): number {
   }
 
   function consume(): Token {
-    const token = tokens[cursor];
-    if (!token) {
-      throw new Error('Unexpected end of expression.');
-    }
+    const token = tokens[cursor]!;
     cursor += 1;
     return token;
   }
 
   function parseExpression(depth: number): number {
-    if (depth > MAX_PARSER_DEPTH) {
-      throw new Error('Expression exceeds maximum nesting depth.');
-    }
+    guardParserDepth(depth);
     let left = parseTerm(depth + 1);
 
     while (true) {
@@ -336,9 +311,7 @@ export function safeEvaluateExpression(expr: string): number {
   }
 
   function parseTerm(depth: number): number {
-    if (depth > MAX_PARSER_DEPTH) {
-      throw new Error('Expression exceeds maximum nesting depth.');
-    }
+    guardParserDepth(depth);
     let left = parseUnary(depth + 1);
 
     while (true) {
@@ -368,9 +341,7 @@ export function safeEvaluateExpression(expr: string): number {
   }
 
   function parseUnary(depth: number): number {
-    if (depth > MAX_PARSER_DEPTH) {
-      throw new Error('Expression exceeds maximum nesting depth.');
-    }
+    guardParserDepth(depth);
     const next = peek();
     if (next?.type === 'operator' && (next.value === '+' || next.value === '-')) {
       consume();
@@ -381,9 +352,7 @@ export function safeEvaluateExpression(expr: string): number {
   }
 
   function parsePrimary(depth: number): number {
-    if (depth > MAX_PARSER_DEPTH) {
-      throw new Error('Expression exceeds maximum nesting depth.');
-    }
+    guardParserDepth(depth);
     const next = peek();
     if (!next) {
       throw new Error('Unexpected end of expression; expected number or "(".');
@@ -467,10 +436,11 @@ export function checkRateLimit(clientId: string, options: RateLimitOptions = {})
       }
     }
     // If still at capacity, evict oldest entry in insertion/LRU order
-    while (rateLimitStore.size >= maxEntries) {
+    while (rateLimitStore.size >= maxEntries && rateLimitStore.size > 0) {
       const oldestKey = rateLimitStore.keys().next().value;
-      if (oldestKey === undefined) break;
-      rateLimitStore.delete(oldestKey);
+      if (oldestKey !== undefined) {
+        rateLimitStore.delete(oldestKey);
+      }
     }
   }
 

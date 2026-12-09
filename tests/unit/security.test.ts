@@ -28,12 +28,25 @@ describe('safeEvaluateExpression', () => {
     expect(() => safeEvaluateExpression('10 % 0')).toThrow(/Modulo by zero/i);
   });
 
-  it('rejects invalid syntax and empty expressions', () => {
+  it('rejects invalid syntax, excessive depth/length, and empty expressions', () => {
+    expect(() => safeEvaluateExpression(10 as unknown as string)).toThrow(/string/i);
     expect(() => safeEvaluateExpression('')).toThrow(/empty/i);
     expect(() => safeEvaluateExpression('   ')).toThrow(/empty/i);
+    expect(() => safeEvaluateExpression('1+'.repeat(300))).toThrow(/maximum length/i);
+    expect(() => safeEvaluateExpression('9'.repeat(320))).toThrow(/out of range/i);
+    expect(() => safeEvaluateExpression(`${'9'.repeat(200)} * ${'9'.repeat(120)}`)).toThrow(
+      /non-finite/i,
+    );
     expect(() => safeEvaluateExpression('(2 + 3')).toThrow(/parenthesis/i);
     expect(() => safeEvaluateExpression('2 3')).toThrow(/trailing/i);
     expect(() => safeEvaluateExpression('1.2.3')).toThrow(/Invalid numeric/i);
+    expect(() => safeEvaluateExpression('1.')).toThrow(/Malformed decimal/i);
+    expect(() => safeEvaluateExpression('1e999')).toThrow(/Disallowed/i);
+    expect(() => safeEvaluateExpression(`${'('.repeat(70)}1${')'.repeat(70)}`)).toThrow(
+      /nesting depth/i,
+    );
+    expect(() => safeEvaluateExpression('1 + * 2')).toThrow(/Unexpected token/i);
+    expect(() => safeEvaluateExpression('1 +')).toThrow(/Unexpected end/i);
   });
 
   it('rejects malicious code strings and arbitrary identifiers', () => {
@@ -69,15 +82,44 @@ describe('validateSafeExternalUrl', () => {
       'https://172.16.0.1/panel',
       'https://172.31.255.255/panel',
       'https://192.168.1.1/router',
+      'https://192.0.2.1/test-net-1',
+      'https://198.18.0.1/benchmark',
+      'https://198.51.100.1/test-net-2',
+      'https://203.0.113.1/test-net-3',
+      'https://100.64.0.1/cgnat',
+      'https://224.0.0.1/multicast',
       'https://0.0.0.0/',
       'https://metadata.google.internal/computeMetadata/v1/',
+      'https://app.internal/admin',
       'https://redis/keys',
       'https://2130706433/',
+      'https://0177.0.0.1/',
+      'https://0x7f.0.0.1/',
+      'https://0x7f.0x00.0x00.0x01/',
+      'https://./path',
+      'https://[::]/',
+      'https://[fe80::1]/',
+      'https://[fd12::1]/',
+      'https://[ff02::1]/',
+      'https://[::ffff:7f00:1]/',
+      'https://[::ffff:0:0:1]/',
+      'https://[::ffff:not-an-ip]/',
     ];
 
     for (const url of blockedUrls) {
       expect(() => validateSafeExternalUrl(url), `Expected ${url} to be blocked`).toThrow();
     }
+
+    expect(() => validateSafeExternalUrl(123 as unknown as string)).toThrow(/string/i);
+    expect(() => validateSafeExternalUrl('')).toThrow(/non-empty/i);
+    expect(() => validateSafeExternalUrl(`https://example.com/${'x'.repeat(2050)}`)).toThrow(
+      /2048/,
+    );
+    expect(validateSafeExternalUrl('https://8.8.8.8/dns')).toBe('https://8.8.8.8/dns');
+    expect(validateSafeExternalUrl('https://[::ffff:8.8.8.8]/')).toContain('::ffff:808:808');
+    expect(validateSafeExternalUrl('https://[2001:4860:4860::8888]/dns')).toContain(
+      '2001:4860:4860::8888',
+    );
   });
 
   it('blocks non-HTTPS schemes, embedded credentials, and non-443 ports', () => {
@@ -140,6 +182,12 @@ describe('checkRateLimit', () => {
     const rechecked = checkRateLimit('client-0', { maxEntries: 5, maxRequests: 2, now: now + 25 });
     expect(rechecked.allowed).toBe(true);
     expect(rechecked.remaining).toBe(1);
+
+    // Expired entries are evicted first before LRU eviction when map hits capacity
+    resetRateLimiter();
+    expect(checkRateLimit('stale-client', { maxEntries: 2, windowMs: 1000, now: 1000 }).allowed).toBe(true);
+    expect(checkRateLimit('fresh-client', { maxEntries: 2, windowMs: 1000, now: 2500 }).allowed).toBe(true);
+    expect(checkRateLimit('', { maxEntries: 2, windowMs: 1000, now: 2600 }).allowed).toBe(true);
   });
 });
 
