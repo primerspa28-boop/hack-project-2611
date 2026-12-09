@@ -107,6 +107,16 @@ describe("AegisOpsDashboard (Accessibility & UI flow)", () => {
     await waitFor(() => {
       expect(writeTextMock).toHaveBeenCalledTimes(1);
     });
+    // Rapid second click exercises clearing pending timer ref; failing clipboard exercises catch branch
+    fireEvent.click(copyBtn);
+    await waitFor(() => {
+      expect(writeTextMock).toHaveBeenCalledTimes(2);
+    });
+    writeTextMock.mockRejectedValueOnce(new Error("Clipboard permission denied"));
+    fireEvent.click(copyBtn);
+    await waitFor(() => {
+      expect(writeTextMock).toHaveBeenCalledTimes(3);
+    });
 
     const clickSpy = vi
       .spyOn(HTMLAnchorElement.prototype, "click")
@@ -180,6 +190,11 @@ describe("AegisOpsDashboard (Accessibility & UI flow)", () => {
       scenarioMode: "standard",
       executionMode: "sandbox",
     });
+    nominalResult.deliverable.verificationChecklist.push({
+      check: "Optional check",
+      passed: false,
+      note: "Demonstrates accessible Fail badge alongside Pass items.",
+    });
 
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input.toString();
@@ -203,5 +218,7 @@ describe("AegisOpsDashboard (Accessibility & UI flow)", () => {
     await waitFor(() => {
       expect(screen.getByText(/^Completed$/)).toBeInTheDocument();
     });
+    expect(screen.getAllByText(/^Pass$/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/^Fail$/i)).toBeInTheDocument();
   });
 });

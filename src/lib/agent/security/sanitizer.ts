@@ -52,5 +52,6 @@ export function sanitizeErrorMessage(err: unknown): string {
   return raw
     .replace(/AIza[0-9A-Za-z_-]{10,}/g, "[REDACTED_KEY]")
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [REDACTED]")
+    .replace(/(api[_-]?key|token|secret)\s*[:=]\s*\S+/gi, "$1=[REDACTED]")
     .slice(0, 300);
 }

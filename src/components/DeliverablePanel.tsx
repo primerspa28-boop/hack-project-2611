@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Check,
   CheckSquare,
@@ -32,13 +32,27 @@ export function DeliverablePanel({
   onAdaptToNewConstraint,
 }: DeliverablePanelProps) {
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleCopyMarkdown = async () => {
     if (!result || typeof navigator === "undefined" || !navigator.clipboard) return;
-    const markdown = formatRunResultAsMarkdown(result);
-    await navigator.clipboard.writeText(markdown);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      const markdown = formatRunResultAsMarkdown(result);
+      await navigator.clipboard.writeText(markdown);
+      setCopied(true);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
   };
 
   const handleDownloadJson = () => {
@@ -225,10 +239,13 @@ export function DeliverablePanel({
 
           {result.deliverable.verificationChecklist.length > 0 && (
             <div>
-              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-300">
+              <h3
+                id="verification-heading"
+                className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-300"
+              >
                 Verification Checklist
               </h3>
-              <ul className="space-y-1.5">
+              <ul aria-labelledby="verification-heading" className="space-y-1.5">
                 {result.deliverable.verificationChecklist.map((check, idx) => (
                   <li
                     key={`${check.check}-${idx}`}
@@ -240,9 +257,20 @@ export function DeliverablePanel({
                       }`}
                       aria-hidden="true"
                     />
-                    <div>
-                      <p className="font-medium text-slate-100">{check.check}</p>
-                      <p className="text-slate-400">{check.note}</p>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-medium text-slate-100">{check.check}</p>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                            check.passed
+                              ? "bg-emerald-500/15 text-emerald-200"
+                              : "bg-rose-500/15 text-rose-200"
+                          }`}
+                        >
+                          {check.passed ? "Pass" : "Fail"}
+                        </span>
+                      </div>
+                      <p className="text-slate-300">{check.note}</p>
                     </div>
                   </li>
                 ))}

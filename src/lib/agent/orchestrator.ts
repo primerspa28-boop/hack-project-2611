@@ -181,6 +181,26 @@ function buildInitialPrompt(request: AgentRunRequest): string {
     .join("\n\n");
 }
 
+function recordStepLimitAdaptation(
+  trace: TraceBuilder,
+  adaptations: AdaptationEntry[],
+): void {
+  const stepNum = trace.add(
+    "ADAPTATION",
+    "CriticAdapter",
+    "Bounded step guard triggered",
+    `Reached maximum ${MAX_AGENT_STEPS} reasoning turns; synthesizing final verified deliverable.`,
+    "warning",
+    { durationMs: 1 },
+  );
+  adaptations.push({
+    stepNumber: stepNum,
+    trigger: `Reached MAX_AGENT_STEPS (${MAX_AGENT_STEPS})`,
+    adjustment: "Terminated iterative tool loop safely to guarantee bounded latency and cost.",
+    outcome: "Synthesized deliverable from verified metrics and milestones collected so far.",
+  });
+}
+
 async function runWithGemini(
   request: AgentRunRequest,
   aiClient: GeminiClientLike,
@@ -249,20 +269,7 @@ async function runWithGemini(
   }
 
   if (!completedNormally) {
-    const stepNum = trace.add(
-      "ADAPTATION",
-      "CriticAdapter",
-      "Bounded step guard triggered",
-      `Reached maximum ${MAX_AGENT_STEPS} reasoning turns; synthesizing final verified deliverable.`,
-      "warning",
-      { durationMs: 1 },
-    );
-    adaptations.push({
-      stepNumber: stepNum,
-      trigger: `Reached MAX_AGENT_STEPS (${MAX_AGENT_STEPS})`,
-      adjustment: "Terminated iterative tool loop safely to guarantee bounded latency and cost.",
-      outcome: "Synthesized deliverable from verified metrics and milestones collected so far.",
-    });
+    recordStepLimitAdaptation(trace, adaptations);
   }
 
   const deliverable = parseModelDeliverable(

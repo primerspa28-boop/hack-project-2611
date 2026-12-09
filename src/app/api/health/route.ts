@@ -14,6 +14,9 @@ export async function GET(): Promise<NextResponse> {
       model,
       timestamp: new Date().toISOString(),
     },
-    { status: 200 },
+    {
+      status: 200,
+      headers: { "Cache-Control": "no-store" },
+    },
   );
 }

@@ -49,7 +49,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     );
   }
 
-  if (rawText.length > MAX_BODY_BYTES) {
+  if (Buffer.byteLength(rawText, "utf8") > MAX_BODY_BYTES) {
     return NextResponse.json(
       { error: "Request payload exceeds 16 KB limit." },
       { status: 400 },
@@ -82,7 +82,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   try {
     const result = await runAutonomousAgent(parsed.data);
-    return NextResponse.json(result, { status: 200 });
+    return NextResponse.json(result, {
+      status: 200,
+      headers: { "Cache-Control": "no-store" },
+    });
   } catch (err) {
     if (err instanceof ConfigurationError) {
       return NextResponse.json({ error: err.message }, { status: 400 });

@@ -21,8 +21,11 @@ describe("formatRunResultAsMarkdown", () => {
 });
 
 describe("stripHtmlToPlainText", () => {
-  it("removes script/style blocks, tags, and decodes entities", () => {
+  it("removes script/style blocks, unclosed tags, decodes entities, and truncates safely", () => {
     const html = `<html><head><style>body{}</style></head><body><h1>Title &amp; Go</h1><script>alert(1)</script><p>&quot;Safe&quot;</p></body></html>`;
     expect(stripHtmlToPlainText(html)).toBe('Title & Go "Safe"');
+    expect(stripHtmlToPlainText("Keep<script>unclosed")).toBe("Keep");
+    expect(stripHtmlToPlainText("Keep<unclosedtag")).toBe("Keep");
+    expect(stripHtmlToPlainText("A".repeat(20), 10)).toBe("AAAAAAAAAA...");
   });
 });

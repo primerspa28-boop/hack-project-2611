@@ -192,14 +192,34 @@ describe('checkRateLimit', () => {
 });
 
 describe('sanitizeErrorMessage', () => {
-  it('redacts leaked API keys and Bearer tokens from error strings', () => {
+  it('redacts leaked API keys, tokens, and handles non-Error values', () => {
     const err = new Error(
-      'Upstream failed with key AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz and Bearer secret.jwt.token',
+      'Upstream failed with key AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz and Bearer secret.jwt.token api_key=mysecret123',
     );
     const cleaned = sanitizeErrorMessage(err);
     expect(cleaned).not.toContain('AIzaSy');
     expect(cleaned).not.toContain('secret.jwt.token');
+    expect(cleaned).not.toContain('mysecret123');
     expect(cleaned).toContain('[REDACTED_KEY]');
     expect(cleaned).toContain('Bearer [REDACTED]');
+    expect(cleaned).toContain('api_key=[REDACTED]');
+
+    expect(sanitizeErrorMessage(null)).toBe('Unknown error');
+    expect(sanitizeErrorMessage('Plain text error')).toBe('Plain text error');
+  });
+});
+
+describe('default rate limit and URL edge cases', () => {
+  beforeEach(() => {
+    resetRateLimiter();
+  });
+
+  it('uses default rate limit options and validates IPv6 zone IDs and trailing dots', () => {
+    const res = checkRateLimit('default-opts-client');
+    expect(res.allowed).toBe(true);
+    expect(res.limit).toBe(15);
+
+    expect(() => validateSafeExternalUrl('https://[fe80::1%25eth0]/')).toThrow();
+    expect(validateSafeExternalUrl('HTTPS://EXAMPLE.COM./docs')).toBe('https://example.com./docs');
   });
 });

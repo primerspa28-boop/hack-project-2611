@@ -56,6 +56,24 @@ function errorResult(
   return { ok: false, output: { ok: false, errorCode, error, ...extra } };
 }
 
+function parseToolArgs<T>(
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+  rawArgs: Record<string, unknown>,
+  fallbackMessage: string,
+): { ok: true; data: T } | { ok: false; response: { ok: false; output: Record<string, unknown> } } {
+  const parsed = schema.safeParse(rawArgs);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      response: errorResult(
+        "INVALID_ARGS",
+        parsed.error.issues[0]?.message ?? fallbackMessage,
+      ),
+    };
+  }
+  return { ok: true, data: parsed.data };
+}
+
 function buildCacheKey(toolName: string, args: Record<string, unknown>): string {
   const ordered = Object.keys(args)
     .sort()
@@ -70,13 +88,8 @@ async function handleSearchPublicKnowledge(
   rawArgs: Record<string, unknown>,
   ctx: ToolExecutionContext,
 ): Promise<{ ok: boolean; output: Record<string, unknown> }> {
-  const parsed = SearchArgsSchema.safeParse(rawArgs);
-  if (!parsed.success) {
-    return errorResult(
-      "INVALID_ARGS",
-      parsed.error.issues[0]?.message ?? "Invalid search query.",
-    );
-  }
+  const parsed = parseToolArgs(SearchArgsSchema, rawArgs, "Invalid search query.");
+  if (!parsed.ok) return parsed.response;
 
   if (ctx.scenarioMode === "simulate_tool_failure" && ctx.simulatedFailureRemaining > 0) {
     ctx.simulatedFailureRemaining -= 1;
@@ -151,13 +164,8 @@ async function handleInspectPublicUrl(
   rawArgs: Record<string, unknown>,
   ctx: ToolExecutionContext,
 ): Promise<{ ok: boolean; output: Record<string, unknown> }> {
-  const parsed = InspectUrlArgsSchema.safeParse(rawArgs);
-  if (!parsed.success) {
-    return errorResult(
-      "INVALID_ARGS",
-      parsed.error.issues[0]?.message ?? "Invalid URL argument.",
-    );
-  }
+  const parsed = parseToolArgs(InspectUrlArgsSchema, rawArgs, "Invalid URL argument.");
+  if (!parsed.ok) return parsed.response;
 
   let safeUrl: string;
   try {
@@ -210,13 +218,8 @@ function handleCalculateMetrics(
   rawArgs: Record<string, unknown>,
   ctx: ToolExecutionContext,
 ): { ok: boolean; output: Record<string, unknown> } {
-  const parsed = CalculateArgsSchema.safeParse(rawArgs);
-  if (!parsed.success) {
-    return errorResult(
-      "INVALID_ARGS",
-      parsed.error.issues[0]?.message ?? "Invalid calculation parameters.",
-    );
-  }
+  const parsed = parseToolArgs(CalculateArgsSchema, rawArgs, "Invalid calculation parameters.");
+  if (!parsed.ok) return parsed.response;
 
   try {
     const value = Number(safeEvaluateExpression(parsed.data.expression).toFixed(6));
@@ -242,13 +245,8 @@ function handleCreateActionPlan(
   rawArgs: Record<string, unknown>,
   ctx: ToolExecutionContext,
 ): { ok: boolean; output: Record<string, unknown> } {
-  const parsed = CreatePlanArgsSchema.safeParse(rawArgs);
-  if (!parsed.success) {
-    return errorResult(
-      "INVALID_ARGS",
-      parsed.error.issues[0]?.message ?? "Invalid action plan structure.",
-    );
-  }
+  const parsed = parseToolArgs(CreatePlanArgsSchema, rawArgs, "Invalid action plan structure.");
+  if (!parsed.ok) return parsed.response;
 
   ctx.plannedItems = parsed.data.milestones;
   return {

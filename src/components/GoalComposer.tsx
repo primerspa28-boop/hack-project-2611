@@ -118,9 +118,9 @@ export function GoalComposer({
         <div>
           <div className="mb-1.5 flex items-center justify-between">
             <label htmlFor="agent-goal" className="text-sm font-medium text-slate-100">
-              Agent Goal <span className="text-rose-400">*</span>
+              Agent Goal <span className="text-rose-400" aria-hidden="true">*</span>
             </label>
-            <span className="text-xs text-slate-400" aria-live="off">
+            <span className="text-xs text-slate-300" aria-live="off">
               {goal.length}/1200 chars
             </span>
           </div>
@@ -139,7 +139,7 @@ export function GoalComposer({
             placeholder="Describe a multi-step objective requiring research, calculations, and planning..."
             className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-50 placeholder:text-slate-400 focus:border-sky-400"
           />
-          <p id="goal-hint" className="mt-1 text-xs text-slate-400">
+          <p id="goal-hint" className="mt-1 text-xs text-slate-300">
             {goal.trim().length < 10
               ? "Enter at least 10 characters to launch an autonomous multi-step run."
               : "Tip: include numbers or a public https:// URL to watch live tool execution."}
