@@ -1,0 +1,113 @@
+import { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it } from "vitest";
+import { GET as getHealth } from "@/app/api/health/route";
+import { POST as runAgent } from "@/app/api/agent/run/route";
+import { resetRateLimiter } from "@/lib/agent/security";
+
+describe("API integration tests (/api/health and /api/agent/run)", () => {
+  beforeEach(() => {
+    resetRateLimiter();
+  });
+
+  it("GET /api/health returns 200 status and readiness boolean without leaking secrets", async () => {
+    const response = await getHealth();
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body.status).toBe("ok");
+    expect(typeof body.geminiConfigured).toBe("boolean");
+    expect(body).not.toHaveProperty("apiKey");
+    expect(body).not.toHaveProperty("GEMINI_API_KEY");
+  });
+
+  it("POST /api/agent/run executes sandbox workflow and returns 200", async () => {
+    const req = new NextRequest("http://localhost:3000/api/agent/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.10" },
+      body: JSON.stringify({
+        goal: "Analyze cloud architecture trade-offs and produce an implementation plan.",
+        scenarioMode: "mid_flight_budget_cut",
+        executionMode: "sandbox",
+      }),
+    });
+
+    const response = await runAgent(req);
+    expect(response.status).toBe(200);
+    const data = (await response.json()) as {
+      status: string;
+      adaptationsCount: number;
+      deliverable: { actionItems: unknown[] };
+    };
+    expect(data.status).toBe("COMPLETED_WITH_ADAPTATION");
+    expect(data.adaptationsCount).toBe(1);
+    expect(data.deliverable.actionItems.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("POST /api/agent/run returns 400 for malformed JSON and invalid goal", async () => {
+    const badJsonReq = new NextRequest("http://localhost:3000/api/agent/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.11" },
+      body: "{bad json",
+    });
+    expect((await runAgent(badJsonReq)).status).toBe(400);
+
+    const shortGoalReq = new NextRequest("http://localhost:3000/api/agent/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.12" },
+      body: JSON.stringify({ goal: "short" }),
+    });
+    expect((await runAgent(shortGoalReq)).status).toBe(400);
+
+    const oversizedReq = new NextRequest("http://localhost:3000/api/agent/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.13" },
+      body: JSON.stringify({ goal: "A".repeat(17_000) }),
+    });
+    expect((await runAgent(oversizedReq)).status).toBe(400);
+  });
+
+  it("POST /api/agent/run returns 400 when live execution is requested without GEMINI_API_KEY", async () => {
+    const original = process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    try {
+      const req = new NextRequest("http://localhost:3000/api/agent/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.14" },
+        body: JSON.stringify({
+          goal: "Verify live execution rejects missing API key cleanly.",
+          executionMode: "live",
+        }),
+      });
+      const res = await runAgent(req);
+      expect(res.status).toBe(400);
+    } finally {
+      if (original !== undefined) process.env.GEMINI_API_KEY = original;
+    }
+  });
+
+  it("POST /api/agent/run enforces sliding-window rate limits with HTTP 429", async () => {
+    for (let i = 0; i < 15; i += 1) {
+      const req = new NextRequest("http://localhost:3000/api/agent/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.99" },
+        body: JSON.stringify({
+          goal: "Quick valid rate limit integration test objective.",
+          executionMode: "sandbox",
+        }),
+      });
+      const res = await runAgent(req);
+      expect(res.status).toBe(200);
+    }
+
+    const throttledReq = new NextRequest("http://localhost:3000/api/agent/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.99" },
+      body: JSON.stringify({
+        goal: "Request expected to trigger rate limiter.",
+        executionMode: "sandbox",
+      }),
+    });
+    const throttledRes = await runAgent(throttledReq);
+    expect(throttledRes.status).toBe(429);
+    expect(throttledRes.headers.get("Retry-After")).toBeTruthy();
+  });
+});

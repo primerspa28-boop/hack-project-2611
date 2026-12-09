@@ -1,0 +1,144 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { AlertCircle } from "lucide-react";
+import type { AgentRunResponse, ExecutionMode, ScenarioMode } from "@/lib/agent/schemas";
+import { DeliverablePanel } from "./DeliverablePanel";
+import { GOAL_PRESETS, GoalComposer, type GoalPreset } from "./GoalComposer";
+import { HeaderBar } from "./HeaderBar";
+import { TraceTimeline } from "./TraceTimeline";
+
+/**
+ * Interactive root workspace coordinating goal submission, trace observation, and deliverable export.
+ */
+export function AegisOpsDashboard() {
+  const defaultPreset = GOAL_PRESETS[0]!;
+  const [goal, setGoal] = useState(defaultPreset.goal);
+  const [scenarioMode, setScenarioMode] = useState<ScenarioMode>(
+    defaultPreset.scenarioMode,
+  );
+  const [executionMode, setExecutionMode] = useState<ExecutionMode>("auto");
+  const [customConstraint, setCustomConstraint] = useState("");
+  const [geminiConfigured, setGeminiConfigured] = useState<boolean | null>(null);
+  const [activeModel, setActiveModel] = useState("gemini-2.5-flash");
+  const [isRunning, setIsRunning] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [result, setResult] = useState<AgentRunResponse | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/health")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { geminiConfigured?: boolean; model?: string } | null) => {
+        if (!active || !data) return;
+        setGeminiConfigured(Boolean(data.geminiConfigured));
+        if (data.model) setActiveModel(data.model);
+      })
+      .catch(() => {
+        if (active) setGeminiConfigured(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSelectPreset = (preset: GoalPreset) => {
+    setGoal(preset.goal);
+    setScenarioMode(preset.scenarioMode);
+    setErrorMessage(null);
+  };
+
+  const handleReset = () => {
+    setGoal(defaultPreset.goal);
+    setScenarioMode(defaultPreset.scenarioMode);
+    setExecutionMode("auto");
+    setCustomConstraint("");
+    setErrorMessage(null);
+    setResult(null);
+  };
+
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setIsRunning(true);
+    setErrorMessage(null);
+
+    try {
+      const response = await fetch("/api/agent/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          goal,
+          scenarioMode,
+          executionMode,
+          ...(customConstraint.trim() ? { customConstraint: customConstraint.trim() } : {}),
+        }),
+      });
+
+      const data = (await response.json()) as AgentRunResponse & { error?: string };
+      if (!response.ok) {
+        setErrorMessage(data.error ?? `Request failed with HTTP ${response.status}.`);
+        return;
+      }
+
+      setResult(data);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Network error while running agent.",
+      );
+    } finally {
+      setIsRunning(false);
+    }
+  };
+
+  return (
+    <div className="flex min-h-screen flex-col">
+      <HeaderBar geminiConfigured={geminiConfigured} activeModel={activeModel} />
+
+      <main
+        id="main-content"
+        className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-6 sm:px-6 lg:px-8"
+      >
+        {errorMessage && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-xl border border-rose-500/50 bg-rose-500/15 p-4 text-sm text-rose-100"
+          >
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-300" aria-hidden="true" />
+            <div>
+              <p className="font-semibold">Execution Error</p>
+              <p className="text-rose-200">{errorMessage}</p>
+            </div>
+          </div>
+        )}
+
+        <GoalComposer
+          goal={goal}
+          scenarioMode={scenarioMode}
+          executionMode={executionMode}
+          customConstraint={customConstraint}
+          isRunning={isRunning}
+          onGoalChange={setGoal}
+          onScenarioChange={setScenarioMode}
+          onExecutionModeChange={setExecutionMode}
+          onCustomConstraintChange={setCustomConstraint}
+          onSelectPreset={handleSelectPreset}
+          onSubmit={handleSubmit}
+          onReset={handleReset}
+        />
+
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="lg:col-span-7">
+            <TraceTimeline result={result} isRunning={isRunning} />
+          </div>
+          <div className="lg:col-span-5">
+            <DeliverablePanel result={result} />
+          </div>
+        </div>
+      </main>
+
+      <footer className="border-t border-slate-800 bg-slate-950/90 py-4 text-center text-xs text-slate-400">
+        AegisOps · Built with Google Antigravity &amp; Gemini Function Calling for PromptWars Challenge 1
+      </footer>
+    </div>
+  );
+}

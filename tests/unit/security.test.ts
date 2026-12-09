@@ -1,0 +1,143 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  checkRateLimit,
+  resetRateLimiter,
+  safeEvaluateExpression,
+  validateSafeExternalUrl,
+} from '@/lib/agent/security';
+
+describe('safeEvaluateExpression', () => {
+  it('respects operator precedence and parentheses', () => {
+    expect(safeEvaluateExpression('2 + 3 * 4')).toBe(14);
+    expect(safeEvaluateExpression('(2 + 3) * 4')).toBe(20);
+    expect(safeEvaluateExpression('100 - 20 / 4 + 3 % 2')).toBe(96);
+    expect(safeEvaluateExpression('((10 + 5) * 2) / (3 + 2)')).toBe(6);
+  });
+
+  it('supports unary operators, decimals, and modulo', () => {
+    expect(safeEvaluateExpression('-5 + 2.5 * 4')).toBe(5);
+    expect(safeEvaluateExpression('-(3 + 4) * 2')).toBe(-14);
+    expect(safeEvaluateExpression('+12.5 - 0.5')).toBe(12);
+    expect(safeEvaluateExpression('17 % 5')).toBe(2);
+  });
+
+  it('throws clear errors on division or modulo by zero', () => {
+    expect(() => safeEvaluateExpression('10 / 0')).toThrow(/Division by zero/i);
+    expect(() => safeEvaluateExpression('10 / (5 - 5)')).toThrow(/Division by zero/i);
+    expect(() => safeEvaluateExpression('10 % 0')).toThrow(/Modulo by zero/i);
+  });
+
+  it('rejects invalid syntax and empty expressions', () => {
+    expect(() => safeEvaluateExpression('')).toThrow(/empty/i);
+    expect(() => safeEvaluateExpression('   ')).toThrow(/empty/i);
+    expect(() => safeEvaluateExpression('(2 + 3')).toThrow(/parenthesis/i);
+    expect(() => safeEvaluateExpression('2 3')).toThrow(/trailing/i);
+    expect(() => safeEvaluateExpression('1.2.3')).toThrow(/Invalid numeric/i);
+  });
+
+  it('rejects malicious code strings and arbitrary identifiers', () => {
+    expect(() => safeEvaluateExpression('process.exit()')).toThrow(/Disallowed/i);
+    expect(() => safeEvaluateExpression("require('fs')")).toThrow(/Disallowed/i);
+    expect(() => safeEvaluateExpression('1; process.exit(1)')).toThrow(/Disallowed/i);
+    expect(() => safeEvaluateExpression('Math.pow(2, 10)')).toThrow(/Disallowed/i);
+    expect(() => safeEvaluateExpression('eval("2+2")')).toThrow(/Disallowed/i);
+    expect(() => safeEvaluateExpression('globalThis.fetch')).toThrow(/Disallowed/i);
+  });
+});
+
+describe('validateSafeExternalUrl', () => {
+  it('allows valid public HTTPS URLs', () => {
+    expect(validateSafeExternalUrl('https://en.wikipedia.org/wiki/Artificial_intelligence')).toBe(
+      'https://en.wikipedia.org/wiki/Artificial_intelligence'
+    );
+    expect(validateSafeExternalUrl('https://docs.python.org/3/library/asyncio.html')).toBe(
+      'https://docs.python.org/3/library/asyncio.html'
+    );
+  });
+
+  it('blocks localhost, loopback, metadata, and RFC1918 private addresses', () => {
+    const blockedUrls = [
+      'https://localhost/admin',
+      'https://sub.localhost/api',
+      'https://127.0.0.1/status',
+      'https://127.10.20.30/health',
+      'https://[::1]/',
+      'https://[::ffff:127.0.0.1]/',
+      'https://169.254.169.254/latest/meta-data/',
+      'https://10.0.0.5/internal',
+      'https://172.16.0.1/panel',
+      'https://172.31.255.255/panel',
+      'https://192.168.1.1/router',
+      'https://0.0.0.0/',
+      'https://metadata.google.internal/computeMetadata/v1/',
+      'https://redis/keys',
+      'https://2130706433/',
+    ];
+
+    for (const url of blockedUrls) {
+      expect(() => validateSafeExternalUrl(url), `Expected ${url} to be blocked`).toThrow();
+    }
+  });
+
+  it('blocks non-HTTPS schemes, embedded credentials, and non-443 ports', () => {
+    const invalidTransportUrls = [
+      'http://en.wikipedia.org/wiki/Artificial_intelligence',
+      'http://localhost:3000',
+      'file:///etc/passwd',
+      'javascript:alert(1)',
+      'data:text/plain;base64,SGVsbG8=',
+      'ftp://example.com/resource',
+      'https://user:pass@example.com/secret',
+      'https://example.com:8443/api',
+      'not-a-url',
+    ];
+
+    for (const url of invalidTransportUrls) {
+      expect(() => validateSafeExternalUrl(url), `Expected ${url} to be blocked`).toThrow();
+    }
+  });
+});
+
+describe('checkRateLimit', () => {
+  beforeEach(() => {
+    resetRateLimiter();
+  });
+
+  it('allows requests up to the configured limit and blocks overflow', () => {
+    const now = 1_700_000_000_000;
+    for (let i = 0; i < 15; i += 1) {
+      const res = checkRateLimit('client-a', { now: now + i * 100 });
+      expect(res.allowed).toBe(true);
+      expect(res.remaining).toBe(15 - (i + 1));
+    }
+
+    const blocked = checkRateLimit('client-a', { now: now + 2000 });
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.remaining).toBe(0);
+    expect(blocked.retryAfterSeconds).toBeGreaterThanOrEqual(1);
+  });
+
+  it('allows new requests once the sliding window expires', () => {
+    const start = 1_700_000_000_000;
+    for (let i = 0; i < 15; i += 1) {
+      expect(checkRateLimit('client-b', { now: start }).allowed).toBe(true);
+    }
+    expect(checkRateLimit('client-b', { now: start + 10_000 }).allowed).toBe(false);
+
+    const afterWindow = checkRateLimit('client-b', { now: start + 61_000 });
+    expect(afterWindow.allowed).toBe(true);
+    expect(afterWindow.remaining).toBe(14);
+  });
+
+  it('bounds map entries to prevent unbounded memory growth', () => {
+    const now = 1_700_000_000_000;
+    for (let i = 0; i < 20; i += 1) {
+      const res = checkRateLimit(`client-${i}`, { maxEntries: 5, maxRequests: 2, now: now + i });
+      expect(res.allowed).toBe(true);
+    }
+    // Oldest client-0 was evicted so it should get a fresh full quota
+    const rechecked = checkRateLimit('client-0', { maxEntries: 5, maxRequests: 2, now: now + 25 });
+    expect(rechecked.allowed).toBe(true);
+    expect(rechecked.remaining).toBe(1);
+  });
+});
