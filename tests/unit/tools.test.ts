@@ -160,4 +160,70 @@ describe("executeAgentTool", () => {
     expect(res.ok).toBe(false);
     expect(res.output.errorCode).toBe("UNKNOWN_TOOL");
   });
+
+  it("rejects invalid tool arguments and dangerous arithmetic safely", async () => {
+    const ctx = createTestContext();
+
+    const badSearch = await executeAgentTool("search_public_knowledge", { query: "a" }, ctx);
+    expect(badSearch.ok).toBe(false);
+    expect(badSearch.output.errorCode).toBe("INVALID_ARGS");
+
+    const badMath = await executeAgentTool(
+      "calculate_metrics",
+      { label: "Bad Expr", expression: "process.exit(1)" },
+      ctx,
+    );
+    expect(badMath.ok).toBe(false);
+    expect(badMath.output.errorCode).toBe("MATH_VALIDATION_ERROR");
+
+    const badPlan = await executeAgentTool(
+      "create_action_plan",
+      { objective: "Too short", milestones: [] },
+      ctx,
+    );
+    expect(badPlan.ok).toBe(false);
+    expect(badPlan.output.errorCode).toBe("INVALID_ARGS");
+  });
+
+  it("handles upstream HTTP errors, redirect caps, and bounded 32KB streaming", async () => {
+    const httpErrFetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("Service Down", { status: 502 }))
+      .mockResolvedValueOnce(
+        new Response(null, { status: 302, headers: { location: "https://example.com/hop1" } }),
+      )
+      .mockResolvedValueOnce(
+        new Response(null, { status: 302, headers: { location: "https://example.com/hop2" } }),
+      )
+      .mockResolvedValueOnce(
+        new Response(null, { status: 302, headers: { location: "https://example.com/hop3" } }),
+      );
+
+    const ctx = createTestContext({ fetchImpl: httpErrFetch as unknown as typeof fetch });
+
+    const searchFail = await executeAgentTool("search_public_knowledge", { query: "Next.js" }, ctx);
+    expect(searchFail.ok).toBe(false);
+    expect(searchFail.output.errorCode).toBe("UPSTREAM_HTTP_ERROR");
+
+    const tooManyRedirects = await executeAgentTool(
+      "inspect_public_url",
+      { url: "https://example.com/start" },
+      ctx,
+    );
+    expect(tooManyRedirects.ok).toBe(false);
+    expect(tooManyRedirects.output.errorCode).toBe("TOO_MANY_REDIRECTS");
+
+    const hugeText = "A".repeat(40_000);
+    const boundedFetch = vi.fn().mockResolvedValueOnce(
+      new Response(hugeText, { status: 200, headers: { "content-type": "text/plain" } }),
+    );
+    const boundedCtx = createTestContext({ fetchImpl: boundedFetch as unknown as typeof fetch });
+    const boundedRes = await executeAgentTool(
+      "inspect_public_url",
+      { url: "https://example.com/huge" },
+      boundedCtx,
+    );
+    expect(boundedRes.ok).toBe(true);
+    expect(String(boundedRes.output.excerpt).length).toBeLessThanOrEqual(2200);
+  });
 });

@@ -54,8 +54,37 @@ describe("AegisOpsDashboard (Accessibility & UI flow)", () => {
     });
 
     expect(screen.getByText(/Dynamic Adaptations/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Copy Brief/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Export JSON/i })).toBeInTheDocument();
+    const copyBtn = screen.getByRole("button", { name: /Copy Brief/i });
+    const exportBtn = screen.getByRole("button", { name: /Export JSON/i });
+    expect(copyBtn).toBeInTheDocument();
+    expect(exportBtn).toBeInTheDocument();
+
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+    const createObjectUrlMock = vi.fn().mockReturnValue("blob:mock-url");
+    const revokeObjectUrlMock = vi.fn();
+    vi.stubGlobal("URL", {
+      ...URL,
+      createObjectURL: createObjectUrlMock,
+      revokeObjectURL: revokeObjectUrlMock,
+    });
+
+    fireEvent.click(copyBtn);
+    await waitFor(() => {
+      expect(writeTextMock).toHaveBeenCalledTimes(1);
+    });
+
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+
+    fireEvent.click(exportBtn);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(createObjectUrlMock).toHaveBeenCalledTimes(1);
+    expect(revokeObjectUrlMock).toHaveBeenCalledTimes(1);
 
     const resetBtn = screen.getByRole("button", { name: /Reset/i });
     fireEvent.click(resetBtn);
